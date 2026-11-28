@@ -27,19 +27,30 @@ paths:
               example: {status: ok, mode: DEMO_SIMULATOR, nafezaConnected: false, d365Connected: false, persistentServerStorage: false}
   /api/v1/shipments/{acid}:
     get:
-      summary: Synthetic ACID 124/125/126 fixtures
+      summary: Synthetic Three synthetic 14-digit ACIDs/125/126 fixtures
       operationId: getDemoShipment
       parameters:
-        - {in: path, name: acid, required: true, schema: {type: string}, example: '124'}
+        - {in: path, name: acid, required: true, schema: {type: string}, example: '26011240000001'}
       responses:
         '200':
-          description: Synthetic shipment record for ACID 124, 125 or 126
+          description: Synthetic shipment record for Three synthetic 14-digit ACIDs, 125 or 126
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DemoShipment'
+        '400':
+          description: Invalid format (must be exactly 14 digits)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  error: {type: string, enum: [INVALID_ACID_FORMAT]}
+                  message: {type: string}
+                  acid: {type: string}
         '404':
-          description: Unknown ACID
+          description: Unknown valid 14-digit ACID
           content:
             application/json:
               schema:
@@ -48,7 +59,7 @@ paths:
                   success: {type: boolean}
                   error: {type: string, enum: [ACID_NOT_FOUND]}
                   acid: {type: string}
-              example: {success: false, error: ACID_NOT_FOUND, acid: '999'}
+              example: {success: false, error: ACID_NOT_FOUND, acid: '26019999999999'}
 components:
   schemas:
     DemoShipment:
@@ -57,7 +68,7 @@ components:
       properties:
         success: {type: boolean}
         source: {type: string, enum: [DEMO_FIXTURE]}
-        acid: {type: string, example: '124'}
+        acid: {type: string, example: '26011240000001'}
         importerName: {type: string}
         commercialRegister: {type: string}
         manifestNumber: {type: string}
@@ -108,3 +119,5 @@ components:
               finalValue: {type: number}
               originCountry: {type: string}
         deductionEnabled: {type: boolean}
+
+# The source workbook stores ACI as numeric cells with differing displayed lengths; this 14-digit schema is simulation-only.
