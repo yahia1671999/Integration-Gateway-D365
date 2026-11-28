@@ -1,0 +1,86 @@
+openapi: 3.0.3
+info:
+  title: NAFEZA Integration Gateway - Verified Preview
+  version: 0.1.0-demo
+  description: Only the two confirmed GitHub preview handlers; not connected to NAFEZA/D365.
+servers:
+  - url: http://localhost:3000
+paths:
+  /api/v1/health:
+    get:
+      summary: Demo health (not external integration health)
+      operationId: getDemoHealth
+      responses:
+        '200':
+          description: Current demo state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, mode, nafezaConnected, d365Connected, persistentServerStorage]
+                properties:
+                  status: {type: string, enum: [ok]}
+                  mode: {type: string, enum: [DEMO_SIMULATOR]}
+                  nafezaConnected: {type: boolean}
+                  d365Connected: {type: boolean}
+                  persistentServerStorage: {type: boolean}
+              example: {status: ok, mode: DEMO_SIMULATOR, nafezaConnected: false, d365Connected: false, persistentServerStorage: false}
+  /api/v1/shipments/{acid}:
+    get:
+      summary: Static ACID 124 fixture
+      operationId: getDemoShipment
+      parameters:
+        - {in: path, name: acid, required: true, schema: {type: string}, example: '124'}
+      responses:
+        '200':
+          description: ACID 124 sample
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoShipment'
+        '404':
+          description: Unknown ACID
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  error: {type: string, enum: [ACID_NOT_FOUND]}
+                  acid: {type: string}
+              example: {success: false, error: ACID_NOT_FOUND, acid: '999'}
+components:
+  schemas:
+    DemoShipment:
+      type: object
+      required: [success, source, acid, importerName, commercialRegister, manifestNumber, billNumber, loadingCountry, loadingPort, dischargePort, shippingDate, dischargeDate, containers, invoices, declarationStatus, deductionEnabled]
+      properties:
+        success: {type: boolean}
+        source: {type: string, enum: [DEMO_FIXTURE]}
+        acid: {type: string, example: '124'}
+        importerName: {type: string}
+        commercialRegister: {type: string}
+        manifestNumber: {type: string}
+        billNumber: {type: string}
+        loadingCountry: {type: string}
+        loadingPort: {type: string}
+        dischargePort: {type: string}
+        shippingDate: {type: string}
+        dischargeDate: {type: string}
+        containers:
+          type: array
+          items:
+            type: object
+            properties:
+              number: {type: string}
+              description: {type: string}
+        invoices:
+          type: array
+          items:
+            type: object
+            properties:
+              number: {type: string}
+              value: {type: number}
+              currency: {type: string}
+        declarationStatus: {type: string, enum: [NOT_READY]}
+        deductionEnabled: {type: boolean}
