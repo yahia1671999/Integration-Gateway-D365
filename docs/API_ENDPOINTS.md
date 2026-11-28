@@ -2,7 +2,7 @@
 Version 1.0 — 2026-11-19
 
 ## Scope and truth
-This document reflects verified code on GitHub branch `feature/nafeza-gateway-mvp`. Only two GET API routes are implemented here. Browser Excel state is in localStorage, not server persistence. Real NAFEZA and Dynamics 365 connectors are NOT connected.
+This document reflects verified code on standalone GitHub repository `yahia1671999/Integration-Gateway-D365` on `main`. Only two GET API routes are implemented here. Browser Excel state is in localStorage, not server persistence. Real NAFEZA and Dynamics 365 connectors are NOT connected.
 
 | Method | Path | Status | Description |
 |---|---|---|---|
