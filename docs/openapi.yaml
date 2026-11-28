@@ -27,13 +27,13 @@ paths:
               example: {status: ok, mode: DEMO_SIMULATOR, nafezaConnected: false, d365Connected: false, persistentServerStorage: false}
   /api/v1/shipments/{acid}:
     get:
-      summary: Static ACID 124 fixture
+      summary: Synthetic ACID 124/125/126 fixtures
       operationId: getDemoShipment
       parameters:
         - {in: path, name: acid, required: true, schema: {type: string}, example: '124'}
       responses:
         '200':
-          description: ACID 124 sample
+          description: Synthetic shipment record for ACID 124, 125 or 126
           content:
             application/json:
               schema:
@@ -82,5 +82,29 @@ components:
               number: {type: string}
               value: {type: number}
               currency: {type: string}
-        declarationStatus: {type: string, enum: [NOT_READY]}
+        declarationStatus: {type: string, enum: [NOT_READY, UNDER_REVIEW, READY_FOR_DEDUCTION]}
+        quotaCode: {type: string}
+        declarationNumber: {type: string}
+        declarationDate: {type: string}
+        deliveryOrder: {type: string}
+        commodity: {type: string}
+        workstation: {type: string}
+        containerCount: {type: integer}
+        customsFee: {type: number}
+        declaredValue: {type: number}
+        area: {type: string}
+        declarant: {type: string}
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              lineNumber: {type: integer}
+              description: {type: string}
+              hsCode: {type: string}
+              invoiceValue: {type: number}
+              currency: {type: string}
+              exchangeRate: {type: number}
+              finalValue: {type: number}
+              originCountry: {type: string}
         deductionEnabled: {type: boolean}
