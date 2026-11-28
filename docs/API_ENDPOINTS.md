@@ -7,7 +7,7 @@ This document reflects verified code on standalone GitHub repository `yahia16719
 | Method | Path | Status | Description |
 |---|---|---|---|
 | GET | `/api/v1/health` | IMPLEMENTED DEMO | Health and integration flags |
-| GET | `/api/v1/shipments/{acid}` | IMPLEMENTED DEMO | Static shipment fixture for ACID 124 |
+| GET | `/api/v1/shipments/{acid}` | IMPLEMENTED DEMO | Synthetic shipment fixtures for ACID 124, 125, and 126 |
 | GET | `/api/v1/declarations/{id}` | LOCAL PACKAGE ONLY | Not in current GitHub branch |
 | POST | `/api/v1/simulator/import` | LOCAL PACKAGE ONLY | JSON import with API key + database |
 | POST | `/api/v1/simulator/status` | LOCAL PACKAGE ONLY | Simulated declaration status with API key + database |
@@ -23,11 +23,11 @@ HTTP 200:
 An OK response does not verify NAFEZA, D365 or a database.
 
 ## GET /api/v1/shipments/{acid}
-For `acid=124`, HTTP 200:
+For `acid=124`, HTTP 200 (legacy example; actual fields, invoice amount and source values now follow `lib/demo-fixtures.ts`):
 ```json
 {"success":true,"source":"DEMO_FIXTURE","acid":"124","importerName":"شركة الاختبار للاستيراد","commercialRegister":"CR-124","manifestNumber":"MAN-124","billNumber":"BL-124","loadingCountry":"CN","loadingPort":"Shanghai","dischargePort":"Port Said","shippingDate":"2026-11-10","dischargeDate":"2026-11-25","containers":[{"number":"CONT-124-A","description":"40FT"},{"number":"CONT-124-B","description":"20FT"}],"invoices":[{"number":"INV-124","value":25000,"currency":"USD"}],"declarationStatus":"NOT_READY","deductionEnabled":false}
 ```
-For any other ACID, HTTP 404:
+For any ACID other than `124`, `125`, or `126`, HTTP 404:
 ```json
 {"success":false,"error":"ACID_NOT_FOUND","acid":"999"}
 ```
@@ -53,3 +53,7 @@ The separate handover ZIP contains expanded source with:
 Do not refer to local-only APIs as working on the Vercel preview. The published response uses **top-level shipment fields**, whereas the extended local package uses `shipment` nested JSON. Normalize contracts and test before merging.
 
 See `docs/openapi.yaml` for the current GitHub preview contract and `docs/BACKEND_HANDOVER.md` for architecture, handover, risks and acceptance checklist.
+
+
+## 2026-11-28 fixtures update
+Exactly three synthetic shipments, `124`, `125`, and `126`, are now implemented in both the browser UI and the GET API; each has a distinct synthetic importer, quota code, declaration, bill of lading, container(s), invoice and item lines. Values are modeled on the **field structure** of IMPORT_ORDER.xlsx but are fictional. `lib/demo-fixtures.ts` is the authoritative source. The earlier fixed 124 JSON block above is an historical sample; consult the fixture/GET response for current actual values.
