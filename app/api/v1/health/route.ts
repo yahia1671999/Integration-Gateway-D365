@@ -1,0 +1,1 @@
+import {NextResponse} from "next/server";export async function GET(){return NextResponse.json({status:"ok",mode:"DEMO_SIMULATOR",nafezaConnected:false,d365Connected:false,persistentServerStorage:false})}
