@@ -1,10 +1,10 @@
 /** Exactly three fictional records. Patterned on IMPORT_ORDER.xlsx statistics/field codes; not actual source rows.
- * ACI is an illustrative 14-digit simulation key; actual source column contains longer numeric values.
+ * ACI is an illustrative 19-digit TEXT identifier matching the observed length of the source workbook ACI column. IDs are fabricated and are not authoritative source numbers; spreadsheet numeric precision may have been lost.
  * currency=1 is a raw SOURCE CODE, NOT an ISO currency designation. exchangeRate=0 means no applicable rate supplied.
  */
 export const demoShipments=[
   {
-    "acid": "26011240000001",
+    "acid": "4158478851991234001",
     "importerName": "شركة بورسعيد للتجارة العامة (بيانات اختبار)",
     "commercialRegister": "SIM-CR-096041",
     "quotaCode": "SIM-Q-76041",
@@ -65,7 +65,7 @@ export const demoShipments=[
     ]
   },
   {
-    "acid": "26011250000002",
+    "acid": "2300641321991235002",
     "importerName": "شركة القناة للبصريات (بيانات اختبار)",
     "commercialRegister": "SIM-CR-096587",
     "quotaCode": "SIM-Q-76587",
@@ -122,7 +122,7 @@ export const demoShipments=[
     ]
   },
   {
-    "acid": "26011260000003",
+    "acid": "4406798181991236003",
     "importerName": "شركة المتوسط للمواد الغذائية (بيانات اختبار)",
     "commercialRegister": "SIM-CR-090187",
     "quotaCode": "SIM-Q-70187",
