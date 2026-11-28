@@ -12,7 +12,7 @@ This middleware is designed to retrieve shipment information from NAFEZA by ACID
 **Stage B — Ready for deduction:** NAFEZA declaration changes to ready -> Gateway receives signed event or polls (official interface unconfirmed) -> fetch area/complex, container count, declarant, item lines (description, HS tariff, invoice value, currency, FX rate, final value, country of origin) -> Dynamics validates quotas and posts deduction under its own workflow.
 
 ## 3. Current implementation vs future
-**Verified GitHub preview** (`feature/nafeza-gateway-mvp/nafeza-gateway`): Next.js/React/TypeScript, Arabic RTL, browser XLSX importer, browser localStorage status/logs, static GET health and shipment/124. No connected NAFEZA/D365, no database-backed shared audit, and no authenticated integration.
+**Verified GitHub preview** (`yahia1671999/Integration-Gateway-D365` (`main`)): Next.js/React/TypeScript, Arabic RTL, browser XLSX importer, browser localStorage status/logs, static GET health and shipment/124. No connected NAFEZA/D365, no database-backed shared audit, and no authenticated integration.
 
 **Separate expanded local ZIP**: adds Zod shipment schema, Neon PostgreSQL optional JSONB storage, `GET /declarations/{id}`, `POST /simulator/import`, `POST /simulator/status`; GET sample fallback when DB not configured. These are **not verified as deployed in the GitHub branch**. See the included full local handover package for detailed schema/constraints.
 
@@ -39,7 +39,7 @@ Read `docs/API_ENDPOINTS.md` and `docs/openapi.yaml` for verified endpoint contr
 Local package variables: `DATABASE_URL` (Neon), `GATEWAY_API_KEY` (server POST requests), `D365_BASE_URL`, `NAFEZA_BASE_URL` (placeholders, not implemented connectors). No secrets in Git or `NEXT_PUBLIC_`.
 
 ## 8. Running and deploying
-From GitHub repo's `nafeza-gateway/`: `npm install && npm run dev`; `npm run build` before any merge. Vercel Root Directory must point to the application root. Preserve the existing default branch and production configuration. Do not promote untested preview code.
+From the standalone repository root: `npm install && npm run dev`; `npm run build` before any merge. Vercel Root Directory must point to the application root. Preserve the existing default branch and production configuration. Do not promote untested preview code.
 
 ## 9. API security and persistence gaps
 Preview GET endpoints public and hard-coded. Production needs Entra ID OAuth/roles, organization/legal entity isolation, secure signed source events, secrets rotation, input/file constraints, idempotent writes, transactions and schema migrations, immutable audit logs, reliable retry/outbox, dead-letter queue, monitoring, rate limits and data retention policy. Local-only storage uses `gateway_shipments(acid text PRIMARY KEY, payload jsonb, updated_at timestamptz)`; no transactional batch import and no production audit/outbox yet.
