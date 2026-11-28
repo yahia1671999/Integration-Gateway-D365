@@ -1,1 +1,23 @@
-import {NextResponse} from "next/server";export async function GET(_r:Request,{params}:{params:Promise<{acid:string}>}){const {acid}=await params;if(acid!=="124")return NextResponse.json({success:false,error:"ACID_NOT_FOUND",acid},{status:404});return NextResponse.json({success:true,source:"DEMO_FIXTURE",acid:"124",importerName:"شركة الاختبار للاستيراد",commercialRegister:"CR-124",manifestNumber:"MAN-124",billNumber:"BL-124",loadingCountry:"CN",loadingPort:"Shanghai",dischargePort:"Port Said",shippingDate:"2026-11-10",dischargeDate:"2026-11-25",containers:[{number:"CONT-124-A",description:"40FT"},{number:"CONT-124-B",description:"20FT"}],invoices:[{number:"INV-124",value:25000,currency:"USD"}],declarationStatus:"NOT_READY",deductionEnabled:false})}
+import {NextResponse} from "next/server";
+import {demoShipments} from "../../../../../lib/demo-fixtures";
+
+/** Simulation only: these three ACID identifiers are NOT live NAFEZA identifiers. */
+export async function GET(_request:Request,{params}:{params:Promise<{acid:string}>}){
+  const {acid}=await params;
+  const shipment=demoShipments.find(x=>x.acid===acid);
+  if(!shipment)return NextResponse.json({success:false,error:"ACID_NOT_FOUND",acid},{status:404});
+  return NextResponse.json({
+    success:true,source:"DEMO_FIXTURE",acid:shipment.acid,
+    importerName:shipment.importerName,commercialRegister:shipment.commercialRegister,
+    quotaCode:shipment.quotaCode,declarationNumber:shipment.declarationNumber,declarationDate:shipment.declarationDate,
+    manifestNumber:shipment.manifestNumber,billNumber:shipment.billNumber,deliveryOrder:shipment.deliveryOrder,
+    commodity:shipment.commodity,workstation:shipment.workstation,
+    loadingCountry:shipment.loadingCountry,loadingPort:shipment.loadingPort,dischargePort:shipment.dischargePort,
+    shippingDate:shipment.shippingDate,dischargeDate:shipment.dischargeDate,
+    containers:shipment.containers,containerCount:shipment.containers.length,
+    invoices:[{number:shipment.invoiceNumber,value:shipment.invoiceValue,currency:shipment.currency}],
+    area:shipment.area,declarant:shipment.declarant,customsFee:shipment.customsFee,declaredValue:shipment.declaredValue,
+    declarationStatus:shipment.status,deductionEnabled:shipment.status==="READY_FOR_DEDUCTION",
+    items:shipment.items
+  });
+}
