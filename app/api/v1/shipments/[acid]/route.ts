@@ -4,7 +4,7 @@ import {demoShipments} from "../../../../../lib/demo-fixtures";
 /** Simulation only: these three ACID identifiers are NOT live NAFEZA identifiers. */
 export async function GET(_request:Request,{params}:{params:Promise<{acid:string}>}){
   const {acid}=await params;
-  if(!/^\d{14}$/.test(acid))return NextResponse.json({success:false,error:"INVALID_ACID_FORMAT",message:"Simulation ACID must contain exactly 14 digits",acid},{status:400});
+  if(!/^\d{19}$/.test(acid))return NextResponse.json({success:false,error:"INVALID_ACID_FORMAT",message:"Simulation ACID must contain exactly 19 digits",acid},{status:400});
   const shipment=demoShipments.find(x=>x.acid===acid);
   if(!shipment)return NextResponse.json({success:false,error:"ACID_NOT_FOUND",acid},{status:404});
   return NextResponse.json({
