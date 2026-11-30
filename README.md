@@ -1,58 +1,87 @@
-# NAFEZA Integration Gateway — isolated preview MVP
+# NAFEZA ↔ Dynamics 365 F&O Integration Gateway
 
-Standalone repository migrated from `Free-Zone-Import-Declaration/nafeza-gateway` on `feature/nafeza-gateway-mvp`. Run from the repository root. The original project remains untouched.
+> **Architecture:** Next.js/React user interface + **ASP.NET Core 10 (.NET) API** + optional PostgreSQL.  
+> **Mode:** SIMULATION by default. **No live NAFEZA or Dynamics connection is currently configured.**
+>
+> The independent source repository is `yahia1671999/Integration-Gateway-D365`. This is NOT the Free-Zone-Import-Declaration application.
 
-## Features
-- Arabic RTL dashboard; ACID 124 lookup and shipment detail
-- Excel importer with five sheets: Shipments, Containers, Invoices, Declarations, DeclarationItems
-- Browser-local simulator for declaration state changes and audit entries
-- API demo: GET /api/v1/health and GET /api/v1/shipments/124
+## Architecture
 
-## Security and status
-Demo data is fictional. The browser simulator writes only to localStorage. NAFEZA and D365 are **not connected**. Do not use actual government/ERP or personal data in this public preview. Server-side persistent integration and X++ custom services require official API contracts and a secured backend.
+```text
+Browser (Next.js, port 3000)
+    │ /api/v1/* (server-side Next.js reverse rewrite)
+    ▼
+ASP.NET Core Web API (port 5080)
+    ├── Shipments / Declarations / Import / Status / Audit
+    ├── Local memory demo OR PostgreSQL persistence
+    ├── NAFEZA outbound adapter (OFF until official contract)
+    └── D365 F&O outbound adapter (OFF until X++ custom service & Entra configuration)
+```
 
-Run `npm install && npm run dev` from the repository root.
+- `app/page.tsx`: UI; calls `/api/v1/*` to read/change data.
+- `next.config.ts`: reverse proxy configured with `DOTNET_BACKEND_URL`.
+- `backend/IntegrationGateway.Api/`: actual .NET 10 backend/API.
+- `backend/IntegrationGateway.Api/Storage.cs`: Memory and PostgreSQL providers.
+- `backend/IntegrationGateway.Api/Connectors.cs`: guarded, configurable external adapters.
+- `backend/IntegrationGateway.Api/Seed/demo-shipments.json`: three fictional ACI records with **19 digits stored as strings**.
+- `docs/DOTNET_BACKEND.md`: detailed handover and deployment.
+- `docs/API_ENDPOINTS.md` and `docs/openapi.yaml`: API contracts.
 
-## Three synthetic test records (2026-11-28)
-The UI now includes **exactly three** fake shipping records (`124`, `125`, `126`) modeled on the structure and commodity categories in the supplied `IMPORT_ORDER.xlsx`. Fixture source: `lib/demo-fixtures.ts`. GET `/api/v1/shipments/{acid}` reads the same three fixtures; other IDs return 404. The Excel template download contains these three records in five normalized sheets; uploaded/imported browser data is still kept only in localStorage. No real NAFEZA/D365 data or integration is used.
+## Local setup (Windows PowerShell, two terminals)
 
-**IMPORTANT**: The source spreadsheet contained real-looking identifiers. None of its shipment IDs, commercial registrations or customs transaction values have been copied into the test fixtures. All new IDs are clearly marked `SIM-` and are not valid official identifiers. The three-digit ACIDs are deliberately simplified for testing.
-
-### Independent deployment on Vercel
-Import `yahia1671999/Integration-Gateway-D365` as a **new** Vercel project. Framework: Next.js; Root Directory: `./` (repository root); default build: `npm run build`; production branch: `main`. Do not connect/deploy from the original Free-Zone-Import-Declaration repo. Current version is simulation-only and needs no production database secrets.
-
-
-## Local deployment on Windows (new standalone repository)
-
-Requirements: Node.js 20 LTS or 22 LTS, Git, PowerShell, free localhost port 3000.
+Requirements: **.NET 10 SDK**, Node.js 22 LTS, Git.
 
 ```powershell
-cd C:\\Projects
 git clone https://github.com/yahia1671999/Integration-Gateway-D365.git
 cd Integration-Gateway-D365
+
+# Terminal 1: .NET backend
+$env:Gateway__Mode="SIMULATION"
+$env:Gateway__Persistence="Memory"
+$env:Gateway__ApiKey="CHANGE-THIS-TO-A-SECURE-LOCAL-KEY-OF-32-CHARS"
+dotnet run --project backend/IntegrationGateway.Api/IntegrationGateway.Api.csproj --urls http://127.0.0.1:5080
+
+# Terminal 2: Next.js frontend (run from repo root)
+$env:DOTNET_BACKEND_URL="http://127.0.0.1:5080"
 npm install
 npm run dev
 ```
 
-Open http://localhost:3000. Production-style local verification: `npm run build` then `npm run start` (stop the dev server first).
+Open http://localhost:3000. In **إعدادات الربط**, enter the test API key from Terminal 1 for import/status writes; the key is kept only in memory in the UI, not stored in localStorage. The GET routes do not require the key in SIMULATION mode.
 
-Test routes:
+Test:
+
 ```powershell
-Invoke-RestMethod http://localhost:3000/api/v1/health
-Invoke-RestMethod http://localhost:3000/api/v1/shipments/26011240000001
-Invoke-RestMethod http://localhost:3000/api/v1/shipments/26011250000002
-Invoke-RestMethod http://localhost:3000/api/v1/shipments/26011260000003
+Invoke-RestMethod http://127.0.0.1:5080/api/v1/health
+Invoke-RestMethod http://127.0.0.1:5080/api/v1/shipments
+Invoke-RestMethod http://127.0.0.1:5080/api/v1/shipments/4158478851991234001
 ```
 
-### Three synthetic import order fixtures
-Exactly three records are preloaded in the browser and exposed by the static demo GET endpoint. The source workbook `IMPORT_ORDER.xlsx` (87 real rows, 27 columns) informed transaction *structure and ranges*, but **no source rows or source shipment identifiers are published here**. Fixture ACIDs are illustrative 14-digit strings. The source workbook itself contains numerically stored ACI values usually displayed as 19 digits and should not be assumed to comply with the 14-digit test contract; official NAFEZA integration contract must resolve this discrepancy.
+The demo data is in memory by default and resets on API restart. To share data across team machines, configure PostgreSQL per `docs/DOTNET_BACKEND.md`.
 
-- 26011240000001: homewares; NOT_READY; 2 containers
-- 26011250000002: eyewear; UNDER_REVIEW; 1 container
-- 26011260000003: packaged pasta; READY_FOR_DEDUCTION; 1 container
+## Endpoints
 
-The source field `عملة الفاتورة` uses numeric codes including `1`, `2`, and `19`; mappings to ISO currency symbols are **not verified**. The simulator preserves code `1`, and `exchangeRate=0` means *no rate supplied* rather than a valid market exchange rate. The declared values are independently synthetic and are not produced by multiplying amount by zero.
+| Method | Path | Function |
+|---|---|---|
+| GET | `/api/v1/health` | Backend status (not live connectivity proof) |
+| GET | `/api/v1/shipments` | List |
+| GET | `/api/v1/shipments/{acid}` | 19-digit lookup; in LIVE asks NAFEZA |
+| GET | `/api/v1/declarations/{id}` | Declaration and lines |
+| POST | `/api/v1/simulator/import` | JSON batch import parsed by browser XLSX |
+| POST | `/api/v1/simulator/status` | Change simulated customs status |
+| GET | `/api/v1/integration/logs` | Audit entries |
+| POST | `/api/v1/integration/d365/sync` | Guarded LIVE forwarding; **not** deduction posting |
 
-**Browser persistence:** ships/logs are stored in localStorage key `nafeza-preview-v2`. On an existing test browser, the initial fixtures may be overridden by previously imported local test data. To reset, clear this key only via browser developer tools or Site Data. Uploaded Excel data is not written to the API or shared with other browsers.
+Write endpoints require `X-Gateway-Api-Key` in simulation. LIVE requires Microsoft Entra JWT, PostgreSQL, and enabled/configured adapters. OpenAPI is available in Development at `http://127.0.0.1:5080/openapi/v1.json`.
 
-**Warnings:** The app is a simulator, without live NAFEZA/D365 connectivity, server database, API access controls, or real customs posting. Never upload actual importer or government records to the public demo.
+## Deployment
+
+- **Frontend:** Vercel Next.js, with `DOTNET_BACKEND_URL` set to a **reachable HTTPS API host**.
+- **Backend:** deploy the .NET container or `dotnet publish` output to a separate IIS/Azure App Service/Docker host. Vercel cannot reach the developer's `localhost`.
+- **Database:** PostgreSQL in a protected network; never send real importer/customs records to the public demo.
+
+A build pipeline in `.github/workflows/build.yml` builds both applications and smoke-tests the .NET API.
+
+## Integration boundaries / next steps
+
+The NAFEZA official REST routes, authentication headers, payload schema and event readiness contract are not supplied. The D365 X++ custom service endpoint and mapping, Entra app registration and legal entity mapping are also pending. Connectors are intentionally disabled until those contracts are approved. **A successful demo is not proof of live integration or deduction.** Dynamics remains the system that validates and posts quota deductions.

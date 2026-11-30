@@ -4,7 +4,7 @@
 The uploaded workbook `IMPORT_ORDER.xlsx` contains an `ACI` column. Sampled entries show **19 decimal digits**. The spreadsheet stores these as numeric values; Excel's 15-significant-digit numeric precision limitation means the final digits cannot be trusted as exact identifiers.
 
 ## Simulation rule (current)
-- Exactly **3 fictional shipments** live in `lib/demo-fixtures.ts`.
+- Exactly **3 fictional shipments** live in `backend/IntegrationGateway.Api/Seed/demo-shipments.json`.
 - Their ACI IDs are **19-digit strings**, not JavaScript numbers.
 - IDs: `4158478851991234001`, `2300641321991235002`, `4406798181991236003`.
 - All three are *synthetic*; do not search NAFEZA with them.

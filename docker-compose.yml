@@ -1,0 +1,29 @@
+# Local staging only; supply both credentials through environment variables.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: gateway
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
+    volumes:
+      - gateway_pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Gateway__Mode: SIMULATION
+      Gateway__Persistence: Postgres
+      Gateway__ApiKey: "${GATEWAY_API_KEY:?Set GATEWAY_API_KEY}"
+      Gateway__AllowedOrigins__0: http://localhost:3000
+      ConnectionStrings__GatewayDatabase: "Host=postgres;Port=5432;Database=gateway;Username=gateway;Password=${POSTGRES_PASSWORD}"
+    ports:
+      - "127.0.0.1:5080:8080"
+    depends_on:
+      - postgres
+    restart: unless-stopped
+volumes:
+  gateway_pgdata:

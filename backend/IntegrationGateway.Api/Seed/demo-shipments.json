@@ -1,8 +1,4 @@
-/** Exactly three fictional records. Patterned on IMPORT_ORDER.xlsx statistics/field codes; not actual source rows.
- * ACI is an illustrative 19-digit TEXT identifier matching the observed length of the source workbook ACI column. IDs are fabricated and are not authoritative source numbers; spreadsheet numeric precision may have been lost.
- * currency=1 is a raw SOURCE CODE, NOT an ISO currency designation. exchangeRate=0 means no applicable rate supplied.
- */
-export const demoShipments=[
+[
   {
     "acid": "4158478851991234001",
     "importerName": "شركة بورسعيد للتجارة العامة (بيانات اختبار)",
@@ -168,4 +164,4 @@ export const demoShipments=[
       }
     ]
   }
-];
+]
