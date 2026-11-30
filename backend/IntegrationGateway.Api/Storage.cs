@@ -82,7 +82,7 @@ public sealed class MemoryShipmentStore : IShipmentStore
 }
 
 /// <summary>PostgreSQL provider for shared, durable staging/production storage.</summary>
-public sealed class PostgresShipmentStore(NpgsqlDataSource dataSource) : IShipmentStore
+public sealed class PostgresShipmentStore(NpgsqlDataSource dataSource, IConfiguration configuration) : IShipmentStore
 {
     public async Task InitializeAsync(CancellationToken ct)
     {
@@ -107,7 +107,9 @@ public sealed class PostgresShipmentStore(NpgsqlDataSource dataSource) : IShipme
             """, conn))
             await init.ExecuteNonQueryAsync(ct);
 
-        // Non-destructive test seed. Only absent ACI identifiers are inserted.
+        // Never seed synthetic test data into a LIVE database.
+        if ((configuration["Gateway:Mode"] ?? "SIMULATION").Equals("LIVE", StringComparison.OrdinalIgnoreCase)) return;
+        // Non-destructive seed in SIMULATION only. Existing IDs remain unchanged.
         foreach (var s in DemoSeed.Read())
         {
             await using var cmd = new NpgsqlCommand("""
