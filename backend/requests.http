@@ -1,0 +1,30 @@
+# VS Code REST Client / Rider HTTP Client - Development only
+@host = http://127.0.0.1:5080
+@aci = 4158478851991234001
+@apiKey = REPLACE_WITH_LOCAL_SIMULATION_KEY
+
+### Backend health
+GET {{host}}/api/v1/health
+
+### All seeded shipments
+GET {{host}}/api/v1/shipments
+
+### Find by 19-digit ACI
+GET {{host}}/api/v1/shipments/{{aci}}
+
+### Invalid ACI (expected HTTP 400)
+GET {{host}}/api/v1/shipments/124
+
+### Find declaration
+GET {{host}}/api/v1/declarations/SIM-DEC-07308
+
+### Change simulated status (does not post a deduction)
+POST {{host}}/api/v1/simulator/status
+Content-Type: application/json
+X-Gateway-Api-Key: {{apiKey}}
+
+{"acid":"{{aci}}","status":"READY_FOR_DEDUCTION"}
+
+### Integration audit
+GET {{host}}/api/v1/integration/logs?take=50
+X-Gateway-Api-Key: {{apiKey}}
