@@ -85,6 +85,10 @@ app.Use(async (ctx, next) =>
     ctx.Response.Headers["X-Correlation-ID"] = cid;
     await next(ctx);
 });
+if (mode == "LIVE" &&
+    (!app.Services.GetRequiredService<NafezaConnector>().IsConfigured ||
+     !app.Services.GetRequiredService<D365Connector>().IsConfigured))
+    throw new InvalidOperationException("LIVE requires complete HTTPS connector configuration and approved contracts");
 await app.Services.GetRequiredService<IShipmentStore>().InitializeAsync(app.Lifetime.ApplicationStopping);
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 
