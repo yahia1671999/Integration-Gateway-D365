@@ -9,8 +9,9 @@
     <PackageReference Include="Npgsql" Version="10.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.0" />
+    <PackageReference Include="Microsoft.OpenApi" Version="2.7.5" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="Seed/demo-shipments.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Seed/demo-shipments.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
