@@ -39,7 +39,7 @@ jobs:
           curl -fsS http://127.0.0.1:5080/api/v1/shipments | grep -q '4158478851991234001'
           curl -fsS http://127.0.0.1:5080/api/v1/shipments/4158478851991234001 | grep -q '4158478851991234001'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5080/api/v1/shipments/124)" = "400"
-          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"acid":"4158478851991234001","status":"UNDER_REVIEW"}' http://127.0.0.1:5080/api/v1/simulator/status)" = "503"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"acid":"4158478851991234001","status":"UNDER_REVIEW"}' http://127.0.0.1:5080/api/v1/simulator/status)" = "401"
           curl -fsS -X POST http://127.0.0.1:5080/api/v1/simulator/status \
             -H 'Content-Type: application/json' \
             -H 'X-Gateway-Api-Key: ci-test-key-for-simulator-write-123456789' \
