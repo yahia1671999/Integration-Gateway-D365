@@ -1,16 +1,14 @@
 "use client";
 import {useEffect,useState} from "react";
 import * as XLSX from "xlsx";
-import {demoShipments} from "../lib/demo-fixtures";
 type Item={lineNumber:number;description:string;hsCode:string;invoiceValue:number;currency:string;exchangeRate:number;finalValue:number;originCountry:string};
 type Sh={acid:string;importerName:string;commercialRegister:string;manifestNumber:string;billNumber:string;loadingCountry:string;loadingPort:string;dischargePort:string;shippingDate:string;dischargeDate:string;containers:{number:string;description:string}[];invoiceNumber:string;invoiceValue:number;currency:string;declarationNumber:string;area:string;declarant:string;status:string;items:Item[];quotaCode?:string;declarationDate?:string;deliveryOrder?:string;commodity?:string;workstation?:string;customsFee?:number;declaredValue?:number};
 type Event={time:string;acid:string;action:string;status:string};
-const demos:Sh[]=demoShipments.map(x=>({...x,containers:x.containers.map(c=>({...c})),items:x.items.map(i=>({...i}))}));
 const names:Record<string,string>={SHIPMENT_RECEIVED:"تم استقبال الشحنة",UNDER_REVIEW:"تحت المراجعة",NOT_READY:"غير جاهز للتخصيم",READY_FOR_DEDUCTION:"جاهز للتخصيم"};
 const columns=[["dashboard","لوحة التحكم"],["shipments","الشحنات والاستعلام"],["excel","محاكي Excel"],["status","حالات الإقرار"],["logs","سجل العمليات"],["settings","إعدادات الربط"]] as const;
 const fileList=[["Shipments","الشحنات والبوليصة والمستورد"],["Containers","الحاويات المرتبطة بالشحنة"],["Invoices","الفواتير والقيم والعملات"],["Declarations","الإقرارات والحالة والمنطقة"],["DeclarationItems","أصناف الشهادة الجمركية"]];
 export default function Home(){
- const [tab,setTab]=useState("dashboard"),[ships,setShips]=useState<Sh[]>(demos),
+ const [tab,setTab]=useState("dashboard"),[ships,setShips]=useState<Sh[]>([]),
  [logs,setLogs]=useState<Event[]>([]),[acid,setAcid]=useState("4158478851991234001"),
  [selected,setSelected]=useState("4158478851991234001"),[msg,setMsg]=useState(""),
  [preview,setPreview]=useState<Sh[]>([]),[apiKey,setApiKey]=useState(""),
@@ -69,11 +67,11 @@ export default function Home(){
    }catch{}
  }
  function tmpl(){const b=XLSX.utils.book_new();const sheets:Record<string,object[]>={
- Shipments:demos.map(s=>({acid:s.acid,quotaCode:s.quotaCode,importerName:s.importerName,commercialRegister:s.commercialRegister,manifestNumber:s.manifestNumber,billNumber:s.billNumber,deliveryOrder:s.deliveryOrder,loadingCountry:s.loadingCountry,loadingPort:s.loadingPort,dischargePort:s.dischargePort,shippingDate:s.shippingDate,dischargeDate:s.dischargeDate,commodity:s.commodity,workstation:s.workstation})),
- Containers:demos.flatMap(s=>s.containers.map(c=>({acid:s.acid,...c}))),
- Invoices:demos.map(s=>({acid:s.acid,invoiceNumber:s.invoiceNumber,invoiceValue:s.invoiceValue,currency:s.currency})),
- Declarations:demos.map(s=>({acid:s.acid,declarationNumber:s.declarationNumber,declarationDate:s.declarationDate,area:s.area,declarant:s.declarant,status:s.status,customsFee:s.customsFee,declaredValue:s.declaredValue})),
- DeclarationItems:demos.flatMap(s=>s.items.map(i=>({acid:s.acid,declarationNumber:s.declarationNumber,...i})))
+ Shipments:ships.map(s=>({acid:s.acid,quotaCode:s.quotaCode,importerName:s.importerName,commercialRegister:s.commercialRegister,manifestNumber:s.manifestNumber,billNumber:s.billNumber,deliveryOrder:s.deliveryOrder,loadingCountry:s.loadingCountry,loadingPort:s.loadingPort,dischargePort:s.dischargePort,shippingDate:s.shippingDate,dischargeDate:s.dischargeDate,commodity:s.commodity,workstation:s.workstation})),
+ Containers:ships.flatMap(s=>s.containers.map(c=>({acid:s.acid,...c}))),
+ Invoices:ships.map(s=>({acid:s.acid,invoiceNumber:s.invoiceNumber,invoiceValue:s.invoiceValue,currency:s.currency})),
+ Declarations:ships.map(s=>({acid:s.acid,declarationNumber:s.declarationNumber,declarationDate:s.declarationDate,area:s.area,declarant:s.declarant,status:s.status,customsFee:s.customsFee,declaredValue:s.declaredValue})),
+ DeclarationItems:ships.flatMap(s=>s.items.map(i=>({acid:s.acid,declarationNumber:s.declarationNumber,...i})))
  };Object.entries(sheets).forEach(([n,v])=>XLSX.utils.book_append_sheet(b,XLSX.utils.json_to_sheet(v),n));XLSX.writeFile(b,"NAFEZA_Three_Synthetic_Shipments.xlsx")}
  async function upload(file:File){try{const w=XLSX.read(await file.arrayBuffer(),{type:"array"});const rows=(n:string):Record<string,any>[]=>w.Sheets[n]?XLSX.utils.sheet_to_json(w.Sheets[n],{defval:"",raw:false}):[];const ss=rows("Shipments"),cc=rows("Containers"),ii=rows("Invoices"),dd=rows("Declarations"),jj=rows("DeclarationItems");if(!ss.length)throw Error("يجب وجود ورقة Shipments");const parsed:Sh[]=ss.map(r=>{const a=String(r.acid||r.ACID||"").trim(),inv=ii.find(x=>String(x.acid)===a),dec=dd.find(x=>String(x.acid)===a);if(!/^\d{19}$/.test(a)||!r.importerName||!r.commercialRegister)throw Error("رقم ACID يجب أن يكون 19 رقمًا، مع استكمال بيانات المستورد والسجل التجاري");const containers=cc.filter(x=>String(x.acid)===a).map(x=>({number:String(x.number),description:String(x.description||"")}));const items=jj.filter(x=>String(x.acid)===a).map((x,i)=>({lineNumber:Number(x.lineNumber||i+1),description:String(x.description||""),hsCode:String(x.hsCode||""),invoiceValue:Number(x.invoiceValue||0),currency:String(x.currency||"USD"),exchangeRate:Number(x.exchangeRate||0),finalValue:Number(x.finalValue||0),originCountry:String(x.originCountry||"")}));return {acid:a,importerName:String(r.importerName),commercialRegister:String(r.commercialRegister),manifestNumber:String(r.manifestNumber||""),billNumber:String(r.billNumber||""),loadingCountry:String(r.loadingCountry||""),loadingPort:String(r.loadingPort||""),dischargePort:String(r.dischargePort||""),shippingDate:String(r.shippingDate||""),dischargeDate:String(r.dischargeDate||""),containers,invoiceNumber:String(inv?.invoiceNumber||r.invoiceNumber||""),invoiceValue:Number(inv?.invoiceValue||r.invoiceValue||0),currency:String(inv?.currency||r.currency||"1"),declarationNumber:String(dec?.declarationNumber||""),area:String(dec?.area||""),declarant:String(dec?.declarant||""),status:String(dec?.status||"NOT_READY"),quotaCode:String(r.quotaCode||""),deliveryOrder:String(r.deliveryOrder||""),commodity:String(r.commodity||""),workstation:String(r.workstation||""),declarationDate:String(dec?.declarationDate||""),customsFee:Number(dec?.customsFee||0),declaredValue:Number(dec?.declaredValue||0),items}});if(new Set(parsed.map(x=>x.acid)).size!==parsed.length)throw Error("تكرار ACID في ملف الشحنات");setPreview(parsed);setMsg("تمت قراءة "+parsed.length+" شحنة. اضغط اعتماد الاستيراد بعد المراجعة.")}catch(e){setPreview([]);setMsg("خطأ في قراءة Excel: "+(e instanceof Error?e.message:"Unknown"))}}
  async function importData(){
