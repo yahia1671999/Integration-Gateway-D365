@@ -23,7 +23,13 @@ if (mode == "LIVE")
 }
 
 builder.Services.AddOpenApi();
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("Gateway.Sync", policy =>
+        policy.RequireAssertion(ctx => HasPermission(ctx.User, "Gateway.Sync")));
+    options.AddPolicy("Gateway.Audit", policy =>
+        policy.RequireAssertion(ctx => HasPermission(ctx.User, "Gateway.Audit")));
+});
 if (mode == "LIVE")
 {
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -174,14 +180,14 @@ endpoints.MapPost("/simulator/status", async Task<IResult> (
         deductionEnabled = request.Status == "READY_FOR_DEDUCTION" });
 });
 
-endpoints.MapGet("/integration/logs", async Task<IResult> (
+var auditEndpoint = endpoints.MapGet("/integration/logs", async Task<IResult> (
     int? take, IShipmentStore db, IConfiguration c, HttpContext http, CancellationToken ct) =>
 {
     if (mode == "SIMULATION" && RequireDemoKey(http, c) is { } denied) return denied;
     return Results.Ok(new { success = true, logs = await db.AuditAsync(Math.Clamp(take ?? 100, 1, 500), ct) });
 });
 
-endpoints.MapPost("/integration/d365/sync", async Task<IResult> (
+var syncEndpoint = endpoints.MapPost("/integration/d365/sync", async Task<IResult> (
     D365SyncRequest request, IShipmentStore db, D365Connector d365, HttpContext http, CancellationToken ct) =>
 {
     if (mode != "LIVE") return Results.Json(new { error = "LIVE_MODE_REQUIRED" }, statusCode: 409);
@@ -209,6 +215,11 @@ endpoints.MapPost("/integration/d365/sync", async Task<IResult> (
     }
 });
 
+if (mode == "LIVE")
+{
+    auditEndpoint.RequireAuthorization("Gateway.Audit");
+    syncEndpoint.RequireAuthorization("Gateway.Sync");
+}
 app.Run();
 
 static IResult? RequireDemoKey(HttpContext http, IConfiguration config)
@@ -227,3 +238,9 @@ static Task Audit(IShipmentStore db, HttpContext http, string acid, string actio
     string result, string detail, CancellationToken ct) =>
     db.AddAuditAsync(new AuditEntry(Guid.NewGuid(), DateTimeOffset.UtcNow,
         acid, action, result, http.Items["CorrelationId"]?.ToString() ?? "", detail), ct);
+
+static bool HasPermission(System.Security.Claims.ClaimsPrincipal user, string permission) =>
+    user.Claims.Any(c =>
+        (c.Type is "roles" or "role" or System.Security.Claims.ClaimTypes.Role
+            && c.Value == permission) ||
+        (c.Type == "scp" && c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(permission)));
