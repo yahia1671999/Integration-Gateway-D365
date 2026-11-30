@@ -23,7 +23,7 @@ ASP.NET Core Web API (port 5080)
 - `backend/IntegrationGateway.Api/`: actual .NET 10 backend/API.
 - `backend/IntegrationGateway.Api/Storage.cs`: Memory and PostgreSQL providers.
 - `backend/IntegrationGateway.Api/Connectors.cs`: guarded, configurable external adapters.
-- `lib/demo-fixtures.ts` and `backend/IntegrationGateway.Api/Seed/demo-shipments.json`: three fictional ACI records with **19 digits stored as strings**.
+- `backend/IntegrationGateway.Api/Seed/demo-shipments.json`: three fictional ACI records with **19 digits stored as strings**.
 - `docs/DOTNET_BACKEND.md`: detailed handover and deployment.
 - `docs/API_ENDPOINTS.md` and `docs/openapi.yaml`: API contracts.
 
