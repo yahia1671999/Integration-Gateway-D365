@@ -1,63 +1,62 @@
-# API Endpoint Registry — NAFEZA Integration Gateway
-Version 1.0 — 2026-11-19
+# API Endpoints — ASP.NET Core 10 Gateway
+Version 2.0 | 2026-11-30 | API base: `http://127.0.0.1:5080/api/v1` (local)
 
-## Scope and truth
-This document reflects verified code on standalone GitHub repository `yahia1671999/Integration-Gateway-D365` on `main`. Only two GET API routes are implemented here. Browser Excel state is in localStorage, not server persistence. Real NAFEZA and Dynamics 365 connectors are NOT connected.
+**The API is provided by .NET, not Next.js.** Next.js proxies same-origin `/api/v1/*` to the .NET service via `DOTNET_BACKEND_URL`. The adapters are OFF until official NAFEZA/D365 contracts are provided.
 
-| Method | Path | Status | Description |
+| Method | Endpoint | Scope | Response |
 |---|---|---|---|
-| GET | `/api/v1/health` | IMPLEMENTED DEMO | Health and integration flags |
-| GET | `/api/v1/shipments/{acid}` | IMPLEMENTED DEMO | Synthetic shipment fixtures for the three 14-digit synthetic ACIDs, 125, and 126 |
-| GET | `/api/v1/declarations/{id}` | LOCAL PACKAGE ONLY | Not in current GitHub branch |
-| POST | `/api/v1/simulator/import` | LOCAL PACKAGE ONLY | JSON import with API key + database |
-| POST | `/api/v1/simulator/status` | LOCAL PACKAGE ONLY | Simulated declaration status with API key + database |
-| POST | `/api/v1/d365/sync` | NOT IMPLEMENTED | Planned contract |
-| GET | `/api/v1/integration/logs` | NOT IMPLEMENTED | Planned durable audit API |
-| POST | `/api/v1/nafeza/events` | NOT IMPLEMENTED | Proposed event receiver, pending official contract |
+| GET | /health | Public liveness/config flags | 200 |
+| GET | /shipments | SIMULATION, secured JWT in LIVE | 200 |
+| GET | /shipments/{acid} | 19-digit ACID; LIVE calls NAFEZA | 200 / 400 / 404 / 502 |
+| GET | /declarations/{id} | Stored declaration and lines | 200 / 404 |
+| POST | /simulator/import | SIMULATION + API key | 200 / 400 / 401 / 403 / 409 / 422 / 503 |
+| POST | /simulator/status | SIMULATION + API key | 200 / 400 / 401 / 403 / 404 / 422 / 503 |
+| GET | /integration/logs?take=100 | API key in SIMULATION; Entra JWT in LIVE | 200 / 401 / 503 |
+| POST | /integration/d365/sync | LIVE + Entra JWT, configured D365 custom service | 200 / 400 / 404 / 409 / 502 / 503 |
 
-## GET /api/v1/health
-HTTP 200:
+Health example:
 ```json
-{"status":"ok","mode":"DEMO_SIMULATOR","nafezaConnected":false,"d365Connected":false,"persistentServerStorage":false}
+{"status":"ok","backend":"ASP.NET Core 10","mode":"SIMULATION","persistence":"Memory","nafezaConnected":false,"d365Connected":false,"nafezaConfigured":false,"d365Configured":false,"persistentServerStorage":false}
 ```
-An OK response does not verify NAFEZA, D365 or a database.
+The health response does NOT indicate a successful live ping.
 
-## GET /api/v1/shipments/{acid}
-For `acid=26011240000001`, HTTP 200 (legacy example; actual fields, invoice amount and source values now follow `lib/demo-fixtures.ts`):
+GET shipment example: `GET /api/v1/shipments/4158478851991234001`; response is a canonical flattened shipment with `acid`, `importerName`, `commercialRegister`, `manifestNumber`, `billNumber`, `loadingCountry`, `loadingPort`, `dischargePort`, `shippingDate`, `dischargeDate`, `containers`, `invoices`, `declarationStatus`, `items` and `deductionEnabled`. Values are fictional and sourced from `backend/IntegrationGateway.Api/Seed/demo-shipments.json`.
+
+19-digit validation:
+- `GET /shipments/124` => HTTP 400 `INVALID_ACID_FORMAT`.
+- `GET /shipments/1234567890123456789` => HTTP 404 `ACID_NOT_FOUND` in demo if absent.
+- ACI is a TEXT string end-to-end. Never convert to a floating-point number or Excel numeric cell.
+
+POST import:
+```http
+POST /api/v1/simulator/import
+Content-Type: application/json
+X-Gateway-Api-Key: <local-demo-secret>
+
+{"shipments":[{"acid":"4158478851991234001","importerName":"...", "commercialRegister":"...", "billNumber":"...", "status":"NOT_READY", "containers":[], "items":[]}]}
+```
+Other optional fields are part of the DTO in `Domain.cs`. `1..100` records accepted; duplicate ACI inside the request returns 409; repeated existing ACI is **updated**, not rejected. Invalid records produce 422. The UI parses five-sheet XLSX and POSTs JSON; the API does not accept multipart XLSX.
+
+POST status:
+```http
+POST /api/v1/simulator/status
+Content-Type: application/json
+X-Gateway-Api-Key: <local-demo-secret>
+
+{"acid":"4158478851991234001","status":"READY_FOR_DEDUCTION"}
+```
+Allowed: `SHIPMENT_RECEIVED`, `NOT_READY`, `UNDER_REVIEW`, `READY_FOR_DEDUCTION`. Ready requires a declaration number and at least one item. **DEDUCTED is not accepted.** No deduction is posted in D365.
+
+GET logs: `GET /api/v1/integration/logs?take=50`, header `X-Gateway-Api-Key` in simulation.
+
+POST D365 sync:
 ```json
-{"success":true,"source":"DEMO_FIXTURE","acid":"26011240000001","importerName":"شركة الاختبار للاستيراد","commercialRegister":"CR-124","manifestNumber":"MAN-124","billNumber":"BL-124","loadingCountry":"CN","loadingPort":"Shanghai","dischargePort":"Port Said","shippingDate":"2026-11-10","dischargeDate":"2026-11-25","containers":[{"number":"CONT-124-A","description":"40FT"},{"number":"CONT-124-B","description":"20FT"}],"invoices":[{"number":"INV-124","value":25000,"currency":"USD"}],"declarationStatus":"NOT_READY","deductionEnabled":false}
+{"acid":"4158478851991234001","legalEntity":"USMF","operation":"SHIPMENT"}
 ```
-For any ACID other than `26011240000001`, `125`, or `126`, HTTP 404:
-```json
-{"success":false,"error":"ACID_NOT_FOUND","acid":"999"}
-```
-The handler explicitly checks `acid === "26011240000001"`; uploads in the UI do NOT change this API response.
+or operation `DECLARATION_READY` only when ready. LIVE only, uses Entra auth outbound, requires configured D365 JSON custom service. Response `deductionPerformed:false` even when forwarding was acknowledged. X++ input contract is not finalized.
 
-## Smoke tests
-```bash
-curl -i http://localhost:3000/api/v1/health
-curl -i http://localhost:3000/api/v1/shipments/26011240000001
-curl -i http://localhost:3000/api/v1/shipments/999
-```
-Expected: 200, 200, 404.
+Authentication:
+- SIMULATION: public GETs for fictional data; mutations/logs require `X-Gateway-Api-Key` (minimum 20 characters). Key omitted in config => 503 `API_KEY_NOT_CONFIGURED`.
+- LIVE: `Auth__Mode=Entra`, `Auth__Authority`, `Auth__Audience`; all API endpoints other than health enforce bearer JWT. LIVE requires PostgreSQL and both connector Enabled flags, and real DTO mapping still must be approved.
 
-## Extended local-package API (NOT deployed on this GitHub branch)
-The separate handover ZIP contains expanded source with:
-- `GET /api/v1/declarations/{id}`: status, area, declarant, items and boolean readiness.
-- `POST /api/v1/simulator/import`: JSON array of 1–500 validated shipments, `x-api-key` required and `DATABASE_URL` required. Success `{"success":true,"imported":1}`. Repeated stored ACID is UPDATED, not rejected.
-- `POST /api/v1/simulator/status`: JSON `{"acid":"26011240000001","status":"READY_FOR_DEDUCTION"}`; validates declaration/items and rejects `DEDUCTED`.
-- Errors: 401 UNAUTHORIZED; 503 DATABASE_NOT_CONFIGURED; 404 ACID_NOT_FOUND; 409 DUPLICATE_ACID within same batch; 422 DECLARATION_ITEMS_REQUIRED / DEDUCTION_MUST_BE_PERFORMED_IN_D365; 400 VALIDATION_FAILED / IMPORT_FAILED / STATUS_FAILED.
-- Database: `gateway_shipments(acid text PRIMARY KEY,payload jsonb,updated_at timestamptz)`. UI Excel upload still uses localStorage; POST import accepts JSON, not XLSX files.
-
-## Deployment rule
-Do not refer to local-only APIs as working on the Vercel preview. The published response uses **top-level shipment fields**, whereas the extended local package uses `shipment` nested JSON. Normalize contracts and test before merging.
-
-See `docs/openapi.yaml` for the current GitHub preview contract and `docs/BACKEND_HANDOVER.md` for architecture, handover, risks and acceptance checklist.
-
-
-## 2026-11-28 fixtures update
-Exactly three synthetic shipments, `26011240000001`, `125`, and `126`, are now implemented in both the browser UI and the GET API; each has a distinct synthetic importer, quota code, declaration, bill of lading, container(s), invoice and item lines. Values are modeled on the **field structure** of IMPORT_ORDER.xlsx but are fictional. `lib/demo-fixtures.ts` is the authoritative source. The earlier fixed 124 JSON block above is an historical sample; consult the fixture/GET response for current actual values.
-
-
-## 2026-11-28 update: 14-digit simulation contract
-In the current standalone repository, the GET handler accepts exactly 14 decimal digits, returns HTTP 400 with `INVALID_ACID_FORMAT` otherwise, returns 404 for unknown 14-digit identifiers and returns 200 for the three synthetic fixtures. Response includes source workbook-style `quotaCode`, `declarationNumber`, `declarationDate`, `deliveryOrder`, `commodity`, `workstation`, `customsFee`, `declaredValue`, `items`, `containerCount`. Currency is a *numeric raw source code* (`"1"`), not a proven ISO code. `exchangeRate=0` means no source rate available. Original `IMPORT_ORDER.xlsx` contains ACI values of other displayed lengths due to numeric cell formats; do not interpret the 14-digit requirement as validated for live NAFEZA. See README.
+Source of truth: .NET implementation under `backend/IntegrationGateway.Api/Program.cs`. For full environment setup and risks see `docs/DOTNET_BACKEND.md`. Development-only runtime OpenAPI: `/openapi/v1.json`.
