@@ -1,78 +1,183 @@
 openapi: 3.0.3
 info:
-  title: NAFEZA Integration Gateway - Verified Preview
-  version: 0.1.0-demo
-  description: Only the two confirmed GitHub preview handlers; not connected to NAFEZA/D365.
+  title: NAFEZA Integration Gateway - ASP.NET Core 10
+  version: 2.0.0-simulation
+  description: |
+    API implemented by ASP.NET Core .NET 10. Modes: SIMULATION and gated LIVE.
+    LIVE connectors require official NAFEZA and D365 contracts before use.
+    Readiness for deduction does not post quota deductions.
 servers:
-  - url: http://localhost:3000
+  - url: http://127.0.0.1:5080/api/v1
 paths:
-  /api/v1/health:
+  /health:
     get:
-      summary: Demo health (not external integration health)
-      operationId: getDemoHealth
+      operationId: health
+      summary: API health and configuration flags, not live connectivity proof
       responses:
         '200':
-          description: Current demo state
+          description: Running
           content:
             application/json:
               schema:
                 type: object
-                required: [status, mode, nafezaConnected, d365Connected, persistentServerStorage]
                 properties:
-                  status: {type: string, enum: [ok]}
-                  mode: {type: string, enum: [DEMO_SIMULATOR]}
+                  status: {type: string}
+                  backend: {type: string}
+                  mode: {type: string}
+                  persistence: {type: string}
                   nafezaConnected: {type: boolean}
                   d365Connected: {type: boolean}
                   persistentServerStorage: {type: boolean}
-              example: {status: ok, mode: DEMO_SIMULATOR, nafezaConnected: false, d365Connected: false, persistentServerStorage: false}
-  /api/v1/shipments/{acid}:
+  /shipments:
     get:
-      summary: Synthetic Three synthetic 14-digit ACIDs/125/126 fixtures
-      operationId: getDemoShipment
-      parameters:
-        - {in: path, name: acid, required: true, schema: {type: string}, example: '26011240000001'}
+      operationId: listShipments
+      summary: List persisted shipments
       responses:
         '200':
-          description: Synthetic shipment record for Three synthetic 14-digit ACIDs, 125 or 126
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DemoShipment'
-        '400':
-          description: Invalid format (must be exactly 14 digits)
+          description: Shipment list
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   success: {type: boolean}
-                  error: {type: string, enum: [INVALID_ACID_FORMAT]}
-                  message: {type: string}
-                  acid: {type: string}
-        '404':
-          description: Unknown valid 14-digit ACID
+                  mode: {type: string}
+                  shipments:
+                    type: array
+                    items: {$ref: '#/components/schemas/Shipment'}
+  /shipments/{acid}:
+    get:
+      operationId: getShipment
+      summary: Retrieve shipment by 19-digit ACI (LIVE uses NAFEZA adapter)
+      parameters:
+        - in: path
+          name: acid
+          required: true
+          schema: {type: string, pattern: '^[0-9]{19}$'}
+          example: '4158478851991234001'
+      responses:
+        '200':
+          description: Canonical shipment with invoices, containers and readiness
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  success: {type: boolean}
-                  error: {type: string, enum: [ACID_NOT_FOUND]}
-                  acid: {type: string}
-              example: {success: false, error: ACID_NOT_FOUND, acid: '26019999999999'}
+              schema: {type: object, additionalProperties: true}
+        '400': {description: Invalid ACI format}
+        '404': {description: ACI not found in simulation}
+        '502': {description: LIVE connector or contract error}
+  /declarations/{id}:
+    get:
+      operationId: declaration
+      summary: Get a stored declaration and customs item lines
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Declaration detail}
+        '404': {description: Not found}
+  /simulator/import:
+    post:
+      operationId: simulatorImport
+      summary: Upsert a batch of synthetic shipments (SIMULATION only)
+      security: [{SimApiKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shipments]
+              properties:
+                shipments:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: {$ref: '#/components/schemas/Shipment'}
+      responses:
+        '200': {description: Imported and persisted}
+        '401': {description: Missing/invalid API key}
+        '403': {description: Simulator disabled in LIVE}
+        '409': {description: Duplicate ACIs within one import}
+        '422': {description: Invalid shipment}
+        '503': {description: API key not configured}
+  /simulator/status:
+    post:
+      operationId: simulatorStatus
+      summary: Set customs declaration status; does not deduct quotas
+      security: [{SimApiKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [acid, status]
+              properties:
+                acid: {type: string, pattern: '^[0-9]{19}$'}
+                status: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION]}
+      responses:
+        '200': {description: Status updated}
+        '401': {description: Unauthorized}
+        '404': {description: ACI missing}
+        '422': {description: Missing declaration or item lines}
+  /integration/logs:
+    get:
+      operationId: integrationLogs
+      summary: Read server-side integration audit log
+      security: [{SimApiKey: []}]
+      parameters:
+        - in: query
+          name: take
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+      responses:
+        '200': {description: Audit entries}
+        '401': {description: Unauthorized}
+  /integration/d365/sync:
+    post:
+      operationId: d365Sync
+      summary: LIVE-only forward to configured D365 X++ JSON custom service
+      security: [{EntraBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [acid, legalEntity, operation]
+              properties:
+                acid: {type: string, pattern: '^[0-9]{19}$'}
+                legalEntity: {type: string}
+                operation: {type: string, enum: [SHIPMENT, DECLARATION_READY]}
+      responses:
+        '200': {description: Forwarded (deductionPerformed false)}
+        '401': {description: Unauthorized}
+        '409': {description: LIVE mode required or customs status not ready}
+        '502': {description: D365 connector error}
+        '503': {description: D365 not configured}
 components:
+  securitySchemes:
+    SimApiKey:
+      type: apiKey
+      in: header
+      name: X-Gateway-Api-Key
+      description: For SIMULATION writes/logs only. LIVE uses Entra bearer.
+    EntraBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
-    DemoShipment:
+    Shipment:
       type: object
-      required: [success, source, acid, importerName, commercialRegister, manifestNumber, billNumber, loadingCountry, loadingPort, dischargePort, shippingDate, dischargeDate, containers, invoices, declarationStatus, deductionEnabled]
+      required: [acid, importerName, commercialRegister, billNumber, status, containers, items]
       properties:
-        success: {type: boolean}
-        source: {type: string, enum: [DEMO_FIXTURE]}
-        acid: {type: string, example: '26011240000001'}
+        acid: {type: string, pattern: '^[0-9]{19}$'}
         importerName: {type: string}
         commercialRegister: {type: string}
+        quotaCode: {type: string}
         manifestNumber: {type: string}
         billNumber: {type: string}
+        deliveryOrder: {type: string}
         loadingCountry: {type: string}
         loadingPort: {type: string}
         dischargePort: {type: string}
@@ -85,26 +190,18 @@ components:
             properties:
               number: {type: string}
               description: {type: string}
-        invoices:
-          type: array
-          items:
-            type: object
-            properties:
-              number: {type: string}
-              value: {type: number}
-              currency: {type: string}
-        declarationStatus: {type: string, enum: [NOT_READY, UNDER_REVIEW, READY_FOR_DEDUCTION]}
-        quotaCode: {type: string}
+        invoiceNumber: {type: string}
+        invoiceValue: {type: number}
+        currency: {type: string, description: Raw source currency code, not guaranteed ISO}
         declarationNumber: {type: string}
         declarationDate: {type: string}
-        deliveryOrder: {type: string}
-        commodity: {type: string}
-        workstation: {type: string}
-        containerCount: {type: integer}
-        customsFee: {type: number}
-        declaredValue: {type: number}
         area: {type: string}
         declarant: {type: string}
+        commodity: {type: string}
+        workstation: {type: string}
+        customsFee: {type: number}
+        declaredValue: {type: number}
+        status: {type: string}
         items:
           type: array
           items:
@@ -118,6 +215,3 @@ components:
               exchangeRate: {type: number}
               finalValue: {type: number}
               originCountry: {type: string}
-        deductionEnabled: {type: boolean}
-
-# The source workbook stores ACI as numeric cells with differing displayed lengths; this 14-digit schema is simulation-only.
