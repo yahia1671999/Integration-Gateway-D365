@@ -12,6 +12,20 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: gateway
+          POSTGRES_PASSWORD: demo-ci-only-pass
+          POSTGRES_DB: gateway
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gateway -d gateway"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v4.3.1
@@ -46,6 +60,37 @@ jobs:
             -d '{"acid":"4158478851991234001","status":"READY_FOR_DEDUCTION"}' | grep -q 'READY_FOR_DEDUCTION'
           curl -fsS -H 'X-Gateway-Api-Key: ci-test-key-for-simulator-write-123456789' \
             http://127.0.0.1:5080/api/v1/integration/logs | grep -q 'SIMULATOR_STATUS'
+      - name: PostgreSQL persistence integration smoke test
+        env:
+          Gateway__Mode: SIMULATION
+          Gateway__Persistence: Postgres
+          Gateway__ApiKey: ci-test-key-for-simulator-write-123456789
+          ConnectionStrings__GatewayDatabase: "Host=localhost;Port=5432;Database=gateway;Username=gateway;Password=demo-ci-only-pass"
+        run: |
+          set -euo pipefail
+          dotnet run --project backend/IntegrationGateway.Api/IntegrationGateway.Api.csproj -c Release --no-build --urls http://127.0.0.1:5081 > /tmp/postgres-gateway.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:5081/api/v1/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:5081/api/v1/health | grep -q 'Postgres'
+          curl -fsS -X POST http://127.0.0.1:5081/api/v1/simulator/status \
+            -H 'Content-Type: application/json' \
+            -H 'X-Gateway-Api-Key: ci-test-key-for-simulator-write-123456789' \
+            -d '{"acid":"4158478851991234001","status":"READY_FOR_DEDUCTION"}' | grep -q 'READY_FOR_DEDUCTION'
+          kill "$PID" || true
+          wait "$PID" || true
+          dotnet run --project backend/IntegrationGateway.Api/IntegrationGateway.Api.csproj -c Release --no-build --urls http://127.0.0.1:5082 > /tmp/postgres-gateway-restart.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:5082/api/v1/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:5082/api/v1/shipments/4158478851991234001 | grep -q 'READY_FOR_DEDUCTION'
+          curl -fsS -H 'X-Gateway-Api-Key: ci-test-key-for-simulator-write-123456789' \
+            http://127.0.0.1:5082/api/v1/integration/logs | grep -q 'SIMULATOR_STATUS'
   frontend:
     runs-on: ubuntu-latest
     steps:
