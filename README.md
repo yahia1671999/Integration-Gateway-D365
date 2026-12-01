@@ -90,3 +90,17 @@ The NAFEZA official REST routes, authentication headers, payload schema and even
 
 - [Data Dictionary (all C# fields, data types, validation, JSON responses and proposed NAFEZA ↔ D365 mapping)](docs/DATA_DICTIONARY.md)
 - **Source of truth:** `backend/IntegrationGateway.Api/Domain.cs`; external mappings are unapproved until NAFEZA and D365 teams confirm them.
+
+## Separate NAFEZA Third-Party Mock (Integration Test)
+
+A **separate .NET 10 application** and administration portal are now included under
+`third-party/MockNafeza.Api`. It runs on **port 5090**, has its own test data store,
+and is queried by Gateway through HTTP in `Gateway__Mode=MOCK`.
+The Gateway does not preload the mock shipments in MOCK mode. This proves the
+source is independent, and allows testing source updates, 401/404 and mapping.
+
+**[Complete 3-terminal setup and end-to-end UAT → docs/THIRD_PARTY_MOCK.md](docs/THIRD_PARTY_MOCK.md)**
+
+The independent mock is **not** official NAFEZA, and the
+`/api/v1/integration/d365/preview` endpoint never posts into Dynamics.
+Do not deploy mock data or demo API keys to production.
