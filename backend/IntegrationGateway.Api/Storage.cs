@@ -30,7 +30,7 @@ public static class DemoSeed
 }
 
 /// <summary>Development-only: process memory, not shared and not durable.</summary>
-public sealed class MemoryShipmentStore : IShipmentStore
+public sealed class MemoryShipmentStore(IConfiguration config) : IShipmentStore
 {
     private readonly ConcurrentDictionary<string, Shipment> _shipments = new(StringComparer.Ordinal);
     private readonly List<AuditEntry> _audit = [];
@@ -38,6 +38,9 @@ public sealed class MemoryShipmentStore : IShipmentStore
 
     public Task InitializeAsync(CancellationToken ct)
     {
+        // In MOCK mode this store begins empty. ACI records are fetched from the independent mock API.
+        if (!(config["Gateway:Mode"] ?? "SIMULATION").Equals("SIMULATION", StringComparison.OrdinalIgnoreCase))
+            return Task.CompletedTask;
         foreach (var s in DemoSeed.Read()) _shipments.TryAdd(s.Acid, GatewayJson.Clone(s));
         return Task.CompletedTask;
     }
@@ -107,8 +110,8 @@ public sealed class PostgresShipmentStore(NpgsqlDataSource dataSource, IConfigur
             """, conn))
             await init.ExecuteNonQueryAsync(ct);
 
-        // Never seed synthetic test data into a LIVE database.
-        if ((configuration["Gateway:Mode"] ?? "SIMULATION").Equals("LIVE", StringComparison.OrdinalIgnoreCase)) return;
+        // Seed test fixtures only in SIMULATION. MOCK and LIVE must not preload Gateway data.
+        if (!(configuration["Gateway:Mode"] ?? "SIMULATION").Equals("SIMULATION", StringComparison.OrdinalIgnoreCase)) return;
         // Non-destructive seed in SIMULATION only. Existing IDs remain unchanged.
         foreach (var s in DemoSeed.Read())
         {

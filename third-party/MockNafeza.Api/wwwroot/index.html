@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>محاكي نافذة المستقل | Third-Party Mock</title>
+<style>
+:root{color-scheme:light;font-family:Tahoma,Arial,sans-serif;color:#183453;background:#f4f7fb}
+*{box-sizing:border-box}body{margin:0}.shell{max-width:1180px;margin:auto;padding:28px 20px}
+header{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:14px}.mark{background:#0a5384;color:white;padding:14px;border-radius:13px;font-weight:bold}
+h1{font-size:24px;margin:0 0 8px}p{line-height:1.8}small,.muted{color:#61788d}
+.tag{background:#fff3d4;color:#855b00;font-size:12px;padding:8px 12px;border-radius:30px}
+.panel{background:white;border:1px solid #deebf4;padding:22px;border-radius:14px;margin-top:22px;box-shadow:0 4px 20px rgba(15,48,78,.035)}
+.cols{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end}
+label{display:block;font-size:13px;font-weight:bold;margin-bottom:8px}
+input,select,textarea{padding:12px;width:100%;font:inherit;color:#193550;border:1px solid #cbdcea;border-radius:9px}
+textarea{min-height:125px;direction:ltr;text-align:left;font-family:Consolas,monospace;font-size:12px}
+button{border:0;background:#0c70a7;color:white;padding:12px 18px;border-radius:9px;cursor:pointer;font:inherit}
+button.outline{border:1px solid #c7dbe9;background:white;color:#0d5d88}
+button.warn{background:#b35c30}button:disabled{opacity:.5;cursor:not-allowed}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:650px}
+th,td{padding:14px;border-bottom:1px solid #edf2f7;text-align:right;font-size:13px}th{color:#74879d}
+code{font-family:Consolas,monospace;direction:ltr;display:inline-block}
+pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;background:#f5f8fc;padding:15px;border-radius:9px;font-size:12px;max-height:360px;overflow:auto}
+#message{min-height:24px;font-size:13px}#message.bad{color:#ad3030}#message.good{color:#147147}
+.summary{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.summary strong{color:#0b669d}
+.row{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.row > div{min-width:180px;flex:1}
+@media(max-width:650px){.cols{grid-template-columns:1fr}.shell{padding:14px}h1{font-size:19px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<header>
+  <div class="brand"><div class="mark">MOCK<br/>API</div><div><h1>محاكي نافذة المستقل</h1><small>Independent Third-Party Data Source — ASP.NET Core 10</small></div></div>
+  <span class="tag">بيانات اختبار فقط — ليس متصلًا بنافذة الرسمية</span>
+</header>
+<section class="panel">
+  <div class="cols">
+    <div><label for="secret">مفتاح الوصول التجريبي (X-Mock-Api-Key)</label><input id="secret" type="password" autocomplete="off" placeholder="أدخل نفس المفتاح المستخدم لتشغيل الخدمة"/></div>
+    <button id="connect" type="button">اتصال وعرض الشحنات</button>
+  </div>
+  <p class="muted">البيانات هنا مستقلة عن Gateway. بعد تحديث شحنة، استخدم بحث ACI في بوابة Integration Gateway لسحب أحدث حالة عبر HTTP.</p>
+  <div id="message" role="status" aria-live="polite"></div>
+</section>
+<section class="panel">
+ <div class="summary"><h2>سجل الشحنات</h2><span class="tag" id="count">0 شحنات</span></div>
+ <div class="tablewrap"><table><thead><tr><th>ACI</th><th>المستورد</th><th>رقم البوليصة</th><th>حالة الإقرار</th><th>عرض</th></tr></thead><tbody id="rows"><tr><td colspan="5">اضغط اتصال لعرض البيانات</td></tr></tbody></table></div>
+</section>
+<section class="panel">
+ <h2>بيانات الشحنة وتعديل الحالة</h2>
+ <div class="row"><div><label>رقم ACI</label><input id="aci" dir="ltr" placeholder="19 digits" maxlength="19"/></div><button id="lookup" type="button">استعلام</button><div><label for="status">الحالة الجديدة</label><select id="status"><option>NOT_READY</option><option>SHIPMENT_RECEIVED</option><option>UNDER_REVIEW</option><option>READY_FOR_DEDUCTION</option></select></div><button id="save" type="button">حفظ حالة الإقرار</button></div>
+ <pre id="details">—</pre>
+</section>
+<section class="panel">
+ <h2>استيراد شحنات JSON إلى مصدر البيانات الخارجي</h2>
+ <p class="muted">الصيغة: <code>{"shipments":[{"acid":"19 digits",...}]}</code>، بحد أقصى 100 شحنة. الإدخال محصور على بيانات اختبار خيالية.</p>
+ <textarea id="jsonInput" placeholder='{"shipments":[{"acid":"...","importerName":"...","commercialRegister":"...","billNumber":"...","status":"NOT_READY","containers":[],"items":[]}]}'></textarea>
+ <div class="toolbar"><button id="import" type="button">استيراد JSON</button><button class="outline" id="download" type="button">تصدير الشحنات JSON</button><button class="warn" id="reset" type="button">استعادة البيانات التجريبية الأصلية</button></div>
+</section>
+</div>
+<script>
+(function(){
+const el=id=>document.getElementById(id);
+let cache=[];
+function message(t,ok){el("message").textContent=t;el("message").className=ok?"good":"bad"}
+async function call(path,method="GET",payload){
+  const key=el("secret").value.trim();
+  if(!key){message("أدخل مفتاح المحاكي أولًا",false);throw Error("Missing API key")}
+  const res=await fetch("/api/v1"+path,{method,headers:{"X-Mock-Api-Key":key,...(payload?{"Content-Type":"application/json"}:{})},body:payload?JSON.stringify(payload):undefined,cache:"no-store"});
+  const body=await res.json();
+  if(!res.ok){message("HTTP "+res.status+": "+(body.error||"Request failed"),false);throw Error(body.error||String(res.status))}
+  return body;
+}
+function td(tr,val){const e=document.createElement("td");e.textContent=val??"";tr.appendChild(e);return e}
+function render(list){
+  cache=list;el("rows").replaceChildren();
+  el("count").textContent=list.length+" شحنات";
+  for(const s of list){
+    const tr=document.createElement("tr");td(tr,s.acid);td(tr,s.importerName);td(tr,s.billNumber);td(tr,s.status);
+    const cell=td(tr,""),b=document.createElement("button");b.textContent="تفاصيل";b.className="outline";b.addEventListener("click",()=>show(s));cell.appendChild(b);el("rows").appendChild(tr)
+  }
+}
+function show(s){el("aci").value=s.acid;el("status").value=s.status;el("details").textContent=JSON.stringify(s,null,2)}
+async function load(){
+  try{const x=await call("/shipments");render(x.shipments||[]);message("تم الاتصال بمصدر بيانات النافذة التجريبي",true)}
+  catch(e){if(el("secret").value)message("فشل تحميل البيانات: "+e.message,false)}
+}
+el("connect").addEventListener("click",load);
+el("lookup").addEventListener("click",async()=>{
+ try{const s=await call("/shipments/"+encodeURIComponent(el("aci").value.trim()));show(s);message("تم استرجاع الشحنة من Third-Party API",true)}catch(e){}
+});
+el("save").addEventListener("click",async()=>{
+ try{
+  const s=await call("/admin/status","POST",{acid:el("aci").value.trim(),status:el("status").value});
+  message("تم تحديث حالة "+s.acid+" في مصدر البيانات الخارجي. أعد الاستعلام من Gateway لتحديث نسخته.",true);await load();
+ }catch(e){}
+});
+el("import").addEventListener("click",async()=>{
+ try{
+  const input=JSON.parse(el("jsonInput").value);const out=await call("/admin/import","POST",input);
+  message("تم استيراد "+out.imported+" سجل",true);await load();
+ }catch(e){message("تعذر الاستيراد: "+e.message,false)}
+});
+el("download").addEventListener("click",()=>{
+ const blob=new Blob([JSON.stringify({shipments:cache},null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="mock-nafeza-test-shipments.json";a.click();URL.revokeObjectURL(url)
+});
+el("reset").addEventListener("click",async()=>{
+ if(!confirm("هل تريد استعادة السجلات التجريبية الأصلية وحذف التعديلات المحلية؟"))return;
+ try{await call("/admin/reset","POST",{});await load();message("تمت استعادة البيانات التجريبية",true)}catch(e){}
+});
+})();
+</script>
+</body>
+</html>
