@@ -5,6 +5,7 @@ on:
       - main
       - feature/independent-nafeza-third-party-mock
       - feature/bidirectional-customs-workflow
+      - fix/verified-portal-connection
   pull_request:
 
 permissions:
@@ -26,6 +27,14 @@ jobs:
           dotnet build third-party/MockNafeza.Api/MockNafeza.Api.csproj --no-restore -c Release
           dotnet restore backend/IntegrationGateway.Api/IntegrationGateway.Api.csproj
           dotnet build backend/IntegrationGateway.Api/IntegrationGateway.Api.csproj --no-restore -c Release
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Install portal and browser regression dependencies
+        run: |
+          npm install --no-audit --no-fund
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
       - name: Real HTTP integration test (third party -> gateway -> mapping preview)
         env:
           Mock__ApiKey: ci-mock-api-key-very-long-123456789
@@ -37,6 +46,7 @@ jobs:
           Nafeza__LookupPathTemplate: "/api/v1/shipments/{aci}"
           Nafeza__ApiKeyHeader: X-Mock-Api-Key
           Nafeza__ApiToken: ci-mock-api-key-very-long-123456789
+          DOTNET_BACKEND_URL: http://127.0.0.1:5080
         run: |
           set -euo pipefail
           dotnet run --project third-party/MockNafeza.Api/MockNafeza.Api.csproj -c Release --no-build --urls http://127.0.0.1:5090 > /tmp/mock-nafeza.log 2>&1 &
@@ -67,4 +77,15 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5080/api/v1/shipments/1234567890123456789)" = "404"
           curl -fsS -H 'X-Gateway-Api-Key: ci-gateway-preview-key-very-long-123456789' \
             http://127.0.0.1:5080/api/v1/integration/logs | grep -q 'ACID_LOOKUP'
+          # Read-only browser authentication diagnostic must not change mock workflow state.
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:5080/api/v1/integration/connection-test?acid=4158478851991234001')" = "401"
+          curl -fsS -H "X-Gateway-Api-Key: $Gateway__ApiKey" 'http://127.0.0.1:5080/api/v1/integration/connection-test?acid=4158478851991234001' | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["gatewayAuthenticated"] and x["mockLookupVerified"]'
+          npm run dev -- --hostname 127.0.0.1 --port 3000 > /tmp/gateway-portal.log 2>&1 &
+          PORTAL_PID=$!
+          trap 'cat /tmp/mock-nafeza.log; cat /tmp/gateway-mock.log; cat /tmp/gateway-portal.log; kill "$MOCK_PID" "$GATEWAY_PID" "$PORTAL_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          python3 tests/portal_connection.py
           python3 tests/bidirectional_workflow.py
