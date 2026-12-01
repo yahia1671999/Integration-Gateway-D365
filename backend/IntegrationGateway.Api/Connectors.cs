@@ -15,7 +15,9 @@ public sealed class NafezaConnector(HttpClient http, IConfiguration config)
     public bool IsConfigured =>
         config.GetValue<bool>("Nafeza:Enabled") &&
         Uri.TryCreate(config["Nafeza:BaseUrl"], UriKind.Absolute, out var uri) &&
-        uri.Scheme == Uri.UriSchemeHttps &&
+        (uri.Scheme == Uri.UriSchemeHttps ||
+         ((config["Gateway:Mode"] ?? "").Equals("MOCK", StringComparison.OrdinalIgnoreCase)
+            && uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)) &&
         (config["Nafeza:LookupPathTemplate"]?.Contains("{aci}") ?? false);
 
     public async Task<Shipment> LookupAsync(string aci, CancellationToken ct)
@@ -35,6 +37,8 @@ public sealed class NafezaConnector(HttpClient http, IConfiguration config)
             else req.Headers.Authorization = new AuthenticationHeaderValue(scheme, token);
         }
         using var response = await http.SendAsync(req, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            throw new ConnectorContractException("NAFEZA_ACI_NOT_FOUND");
         if (!response.IsSuccessStatusCode)
             throw new ConnectorContractException("NAFEZA_UPSTREAM_" + (int)response.StatusCode);
         var raw = await response.Content.ReadAsStringAsync(ct);
