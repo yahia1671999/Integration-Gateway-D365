@@ -39,7 +39,7 @@ export default function Home(){
  function log(a:string,action:string,status="SUCCESS"){setLogs(p=>[{time:new Date().toLocaleString("ar-EG"),acid:a,action,status},...p].slice(0,200))}
  async function lookup(){
    const key=acid.trim();
-   if(!/^\\d{19}$/.test(key)){setMsg("رقم ACI يجب أن يتكون من 19 رقمًا");return}
+   if(!/^[0-9]{19}$/.test(key)){setMsg("رقم ACI يجب أن يتكون من 19 رقمًا");return}
    if(!backendOnline){setMsg("تعذر الاستعلام: شغّل ASP.NET Core Backend أولًا");return}
    try{
      const r=await fetch("/api/v1/shipments/"+encodeURIComponent(key),{cache:"no-store"});
