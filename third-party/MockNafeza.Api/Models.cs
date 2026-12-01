@@ -56,7 +56,7 @@ public sealed record MockImportRequest(List<MockShipment> Shipments);
 public static class MockValidation
 {
     private static readonly System.Text.RegularExpressions.Regex Acipattern =
-        new("^[0-9]{19}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"\A[0-9]{19}\z", System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly HashSet<string> Statuses =
         ["NOT_READY", "UNDER_REVIEW", "SHIPMENT_RECEIVED", "READY_FOR_DEDUCTION"];
 
