@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
-  title: NAFEZA Integration Gateway - ASP.NET Core 10
+  title: NAFEZA Integration Gateway - ASP.NET Core 9
   version: 2.0.0-simulation
   description: |
-    API implemented by ASP.NET Core .NET 10. Modes: SIMULATION and gated LIVE.
+    API implemented by ASP.NET Core 9. Modes: SIMULATION and gated LIVE.
     LIVE connectors require official NAFEZA and D365 contracts before use.
     Readiness for deduction does not post quota deductions.
 servers:

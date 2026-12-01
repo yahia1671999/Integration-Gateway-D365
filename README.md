@@ -1,6 +1,6 @@
 # NAFEZA ↔ Dynamics 365 F&O Integration Gateway
 
-> **Architecture:** Next.js/React user interface + **ASP.NET Core 10 (.NET) API** + optional PostgreSQL.  
+> **Architecture:** Next.js/React user interface + **ASP.NET Core 9 (.NET) API** + optional PostgreSQL.\
 > **Mode:** SIMULATION by default. **No live NAFEZA or Dynamics connection is currently configured.**
 >
 > The independent source repository is `yahia1671999/Integration-Gateway-D365`. This is NOT the Free-Zone-Import-Declaration application.
@@ -20,7 +20,8 @@ ASP.NET Core Web API (port 5080)
 
 - `app/page.tsx`: UI; calls `/api/v1/*` to read/change data.
 - `next.config.ts`: reverse proxy configured with `DOTNET_BACKEND_URL`.
-- `backend/IntegrationGateway.Api/`: actual .NET 10 backend/API.
+- `backend/IntegrationGateway.sln`: Visual Studio solution for the .NET 9 API.
+- `backend/IntegrationGateway.Api/`: .NET 9 backend/API.
 - `backend/IntegrationGateway.Api/Storage.cs`: Memory and PostgreSQL providers.
 - `backend/IntegrationGateway.Api/Connectors.cs`: guarded, configurable external adapters.
 - `backend/IntegrationGateway.Api/Seed/demo-shipments.json`: three fictional ACI records with **19 digits stored as strings**.
@@ -29,7 +30,7 @@ ASP.NET Core Web API (port 5080)
 
 ## Local setup (Windows PowerShell, two terminals)
 
-Requirements: **.NET 10 SDK**, Node.js 22 LTS, Git.
+Requirements: **.NET 9 SDK**, Node.js 22 LTS, Git.
 
 ```powershell
 git clone https://github.com/yahia1671999/Integration-Gateway-D365.git

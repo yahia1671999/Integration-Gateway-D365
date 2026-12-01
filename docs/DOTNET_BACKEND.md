@@ -2,7 +2,7 @@
 Version 2.0 • 2026-11-30 • Team handover / simulation-first
 
 ## 1. What is implemented
-A standalone **ASP.NET Core 10 Web API** alongside Next.js frontend. The front end proxies /api/v1/* to the .NET service using DOTNET_BACKEND_URL. There is no Next.js business API anymore. The source includes:
+A standalone **ASP.NET Core 9 Web API** alongside Next.js frontend. The front end proxies /api/v1/* to the .NET service using DOTNET_BACKEND_URL. There is no Next.js business API anymore. The source includes:
 - `Program.cs`: HTTP endpoints, Entra JWT in LIVE, simulation API-key gate, input validation, CORS and correlation IDs.
 - `Domain.cs`: DTOs, 19-digit ACI regex, readiness rules and canonical JSON response.
 - `Storage.cs`: process-memory simulation store; optional PostgreSQL JSONB shipment records + audit log.
@@ -24,7 +24,7 @@ Browser → Next.js on :3000 → same-origin /api/v1 (rewrite)
 At startup, LIVE enforces PostgreSQL + Entra JWT + connectors Enabled. However, Enabled alone is NOT enough: official payload mappings and integration-specific acceptance tests are mandatory before enabling real traffic.
 
 ## 3. Developer setup (Windows)
-Install .NET 10 SDK and Node.js 22. In the repository root, open two PowerShell terminals.
+Install .NET 9 SDK and Node.js 22. In the repository root, open two PowerShell terminals.
 
 Backend:
 ```powershell

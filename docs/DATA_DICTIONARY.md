@@ -5,7 +5,7 @@
 **Status:** IMPLEMENTED .NET DTO TYPES + PROPOSED EXTERNAL MAPPINGS (NOT APPROVED)  
 **Source of truth:** `backend/IntegrationGateway.Api/Domain.cs`, `Program.cs`, `Storage.cs`, and `Seed/demo-shipments.json` on the repository's `main` branch.
 
-> This dictionary describes the **actual current ASP.NET Core 10 code**, not a hypothetical NAFEZA contract. The NAFEZA official schema, D365 X++ field names, legal-entity routing, currency lookup and financial deduction contract are **not yet supplied or approved**. Do not treat any proposed mapping as an implemented connection.
+> This dictionary describes the **actual current ASP.NET Core 9 code**, not a hypothetical NAFEZA contract. The NAFEZA official schema, D365 X++ field names, legal-entity routing, currency lookup and financial deduction contract are **not yet supplied or approved**. Do not treat any proposed mapping as an implemented connection.
 
 ## 1. Conventions
 

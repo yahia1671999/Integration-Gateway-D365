@@ -1,4 +1,4 @@
-# API Endpoints — ASP.NET Core 10 Gateway
+# API Endpoints — ASP.NET Core 9 Gateway
 Version 2.0 | 2026-11-30 | API base: `http://127.0.0.1:5080/api/v1` (local)
 
 **The API is provided by .NET, not Next.js.** Next.js proxies same-origin `/api/v1/*` to the .NET service via `DOTNET_BACKEND_URL`. The adapters are OFF until official NAFEZA/D365 contracts are provided.
@@ -16,7 +16,7 @@ Version 2.0 | 2026-11-30 | API base: `http://127.0.0.1:5080/api/v1` (local)
 
 Health example:
 ```json
-{"status":"ok","backend":"ASP.NET Core 10","mode":"SIMULATION","persistence":"Memory","nafezaConnected":false,"d365Connected":false,"nafezaConfigured":false,"d365Configured":false,"persistentServerStorage":false}
+{"status":"ok","backend":"ASP.NET Core 9","mode":"SIMULATION","persistence":"Memory","nafezaConnected":false,"d365Connected":false,"nafezaConfigured":false,"d365Configured":false,"persistentServerStorage":false}
 ```
 The health response does NOT indicate a successful live ping.
 

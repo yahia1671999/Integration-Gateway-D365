@@ -95,7 +95,7 @@ if (app.Environment.IsDevelopment()) app.MapOpenApi();
 var api = app.MapGroup("/api/v1");
 api.MapGet("/health", (IConfiguration c) => Results.Ok(new
 {
-    status = "ok", backend = "ASP.NET Core 10", mode,
+    status = "ok", backend = "ASP.NET Core 9", mode,
     persistence = persistence == "POSTGRES" ? "Postgres" : "Memory",
     nafezaConnected = false, d365Connected = false,
     nafezaConfigured = c.GetValue<bool>("Nafeza:Enabled"),
