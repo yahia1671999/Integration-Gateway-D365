@@ -1,0 +1,131 @@
+using System.Text.Json;
+
+namespace MockNafeza.Api;
+
+/// <summary>
+/// Own independent data store for the mock third party. Not linked to Gateway DB.
+/// JSON persistence is for local integration testing only, not production concurrency.
+/// </summary>
+public sealed class MockShipmentStore(IConfiguration config)
+{
+    private readonly SemaphoreSlim _mutex = new(1, 1);
+    private readonly string _path = !string.IsNullOrWhiteSpace(config["Mock:DataFile"])
+        ? Path.GetFullPath(config["Mock:DataFile"]!)
+        : Path.Combine(AppContext.BaseDirectory, "MockData", "shipments.json");
+    private readonly string _seedPath = Path.Combine(AppContext.BaseDirectory, "Seed", "shipments.json");
+    private readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = true, WriteIndented = true
+    };
+    private List<MockShipment> _shipments = [];
+
+    public async Task InitializeAsync(CancellationToken ct)
+    {
+        await _mutex.WaitAsync(ct);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            if (!File.Exists(_path))
+            {
+                var first = await ReadSeedAsync(ct);
+                _shipments = first;
+                await PersistLockedAsync(ct);
+            }
+            else
+            {
+                var json = await File.ReadAllTextAsync(_path, ct);
+                var stored = JsonSerializer.Deserialize<List<MockShipment>>(json, _json)
+                    ?? throw new InvalidOperationException("Mock database is empty/corrupted");
+                if (stored.Any(x => MockValidation.Validate(x).Count > 0))
+                    throw new InvalidOperationException("Mock database contains invalid shipments");
+                _shipments = stored;
+            }
+        }
+        finally { _mutex.Release(); }
+    }
+
+    public async Task<IReadOnlyList<MockShipment>> ListAsync(CancellationToken ct)
+    {
+        await _mutex.WaitAsync(ct);
+        try { return Clone(_shipments).OrderBy(x => x.Acid).ToList(); }
+        finally { _mutex.Release(); }
+    }
+
+    public async Task<MockShipment?> FindAsync(string aci, CancellationToken ct)
+    {
+        await _mutex.WaitAsync(ct);
+        try
+        {
+            var s = _shipments.FirstOrDefault(x => x.Acid == aci);
+            return s is null ? null : Clone(s);
+        }
+        finally { _mutex.Release(); }
+    }
+
+    public async Task<bool> ChangeStatusAsync(string aci, string status, CancellationToken ct)
+    {
+        await _mutex.WaitAsync(ct);
+        try
+        {
+            var s = _shipments.FirstOrDefault(x => x.Acid == aci);
+            if (s is null) return false;
+            var copy = Clone(s);
+            copy.Status = status;
+            if (MockValidation.Validate(copy).Count > 0)
+                throw new InvalidOperationException("DECLARATION_ITEMS_REQUIRED");
+            s.Status = status;
+            await PersistLockedAsync(ct);
+            return true;
+        }
+        finally { _mutex.Release(); }
+    }
+
+    public async Task<int> ImportAsync(IReadOnlyList<MockShipment> batch, CancellationToken ct)
+    {
+        await _mutex.WaitAsync(ct);
+        try
+        {
+            var fresh = Clone(_shipments);
+            var index = fresh.ToDictionary(x => x.Acid, StringComparer.Ordinal);
+            foreach (var item in batch) index[item.Acid] = Clone(item);
+            _shipments = index.Values.OrderBy(x => x.Acid).ToList();
+            await PersistLockedAsync(ct);
+            return batch.Count;
+        }
+        finally { _mutex.Release(); }
+    }
+
+    public async Task ResetAsync(CancellationToken ct)
+    {
+        await _mutex.WaitAsync(ct);
+        try
+        {
+            _shipments = await ReadSeedAsync(ct);
+            await PersistLockedAsync(ct);
+        }
+        finally { _mutex.Release(); }
+    }
+
+    private async Task<List<MockShipment>> ReadSeedAsync(CancellationToken ct)
+    {
+        var raw = await File.ReadAllTextAsync(_seedPath, ct);
+        var list = JsonSerializer.Deserialize<List<MockShipment>>(raw, _json)
+            ?? throw new InvalidOperationException("Missing mock data seed");
+        if (list.Any(x => MockValidation.Validate(x).Count > 0))
+            throw new InvalidOperationException("Invalid mock seed");
+        return list;
+    }
+    private T Clone<T>(T value) =>
+        JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, _json), _json)!;
+
+    private async Task PersistLockedAsync(CancellationToken ct)
+    {
+        var temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(_shipments, _json), ct);
+            File.Move(temp, _path, true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+}

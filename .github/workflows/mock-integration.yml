@@ -1,0 +1,66 @@
+name: Third-Party NAFEZA Mock Integration
+on:
+  push:
+    branches:
+      - main
+      - feature/independent-nafeza-third-party-mock
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  mock-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+      - name: Build separate .NET applications
+        run: |
+          dotnet restore third-party/MockNafeza.Api/MockNafeza.Api.csproj
+          dotnet build third-party/MockNafeza.Api/MockNafeza.Api.csproj --no-restore -c Release
+          dotnet restore backend/IntegrationGateway.Api/IntegrationGateway.Api.csproj
+          dotnet build backend/IntegrationGateway.Api/IntegrationGateway.Api.csproj --no-restore -c Release
+      - name: Real HTTP integration test (third party -> gateway -> mapping preview)
+        env:
+          Mock__ApiKey: ci-mock-api-key-very-long-123456789
+          Gateway__Mode: MOCK
+          Gateway__Persistence: Memory
+          Gateway__ApiKey: ci-gateway-preview-key-very-long-123456789
+          Nafeza__Enabled: "true"
+          Nafeza__BaseUrl: http://127.0.0.1:5090
+          Nafeza__LookupPathTemplate: "/api/v1/shipments/{aci}"
+          Nafeza__ApiKeyHeader: X-Mock-Api-Key
+          Nafeza__ApiToken: ci-mock-api-key-very-long-123456789
+        run: |
+          set -euo pipefail
+          dotnet run --project third-party/MockNafeza.Api/MockNafeza.Api.csproj -c Release --no-build --urls http://127.0.0.1:5090 > /tmp/mock-nafeza.log 2>&1 &
+          MOCK_PID=$!
+          dotnet run --project backend/IntegrationGateway.Api/IntegrationGateway.Api.csproj -c Release --no-build --urls http://127.0.0.1:5080 > /tmp/gateway-mock.log 2>&1 &
+          GATEWAY_PID=$!
+          trap 'cat /tmp/mock-nafeza.log; cat /tmp/gateway-mock.log; kill "$MOCK_PID" "$GATEWAY_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:5090/api/v1/health >/dev/null && curl -fsS http://127.0.0.1:5080/api/v1/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:5090/ | grep -q 'محاكي نافذة المستقل'
+          curl -fsS http://127.0.0.1:5080/api/v1/health | grep -q 'thirdPartyMockMode'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5090/api/v1/shipments)" = "401"
+          curl -fsS -H 'X-Mock-Api-Key: ci-mock-api-key-very-long-123456789' http://127.0.0.1:5090/api/v1/shipments/4158478851991234001 | grep -q 'NOT_READY'
+          # The independent Gateway cache MUST start empty in MOCK mode.
+          curl -fsS http://127.0.0.1:5080/api/v1/shipments | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["shipments"])==0'
+          curl -fsS http://127.0.0.1:5080/api/v1/shipments/4158478851991234001 | grep -q 'NOT_READY'
+          curl -fsS http://127.0.0.1:5080/api/v1/shipments | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["shipments"])==1'
+          curl -fsS -H 'X-Mock-Api-Key: ci-mock-api-key-very-long-123456789' -H 'Content-Type: application/json' \
+            -d '{"acid":"4158478851991234001","status":"READY_FOR_DEDUCTION"}' \
+            http://127.0.0.1:5090/api/v1/admin/status | grep -q 'READY_FOR_DEDUCTION'
+          curl -fsS http://127.0.0.1:5080/api/v1/shipments/4158478851991234001 | grep -q 'READY_FOR_DEDUCTION'
+          curl -fsS -X POST -H 'X-Gateway-Api-Key: ci-gateway-preview-key-very-long-123456789' -H 'Content-Type: application/json' \
+            -d '{"acid":"4158478851991234001","legalEntity":"EG01","operation":"DECLARATION_READY"}' \
+            http://127.0.0.1:5080/api/v1/integration/d365/preview \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["previewOnly"] and not d["forwarded"] and not d["deductionPerformed"] and d["request"]["shipment"]["status"]=="READY_FOR_DEDUCTION"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5080/api/v1/shipments/1234567890123456789)" = "404"
+          curl -fsS -H 'X-Gateway-Api-Key: ci-gateway-preview-key-very-long-123456789' \
+            http://127.0.0.1:5080/api/v1/integration/logs | grep -q 'ACID_LOOKUP'

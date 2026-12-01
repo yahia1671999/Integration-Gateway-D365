@@ -1,0 +1,106 @@
+using System.Security.Cryptography;
+using System.Text;
+using MockNafeza.Api;
+
+var builder = WebApplication.CreateBuilder(args);
+var key = builder.Configuration["Mock:ApiKey"];
+if (string.IsNullOrWhiteSpace(key) || key.Length < 20)
+    throw new InvalidOperationException("Set Mock__ApiKey to a random 20+ character secret before starting MockNafeza");
+builder.Services.AddSingleton<MockShipmentStore>();
+
+var app = builder.Build();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.Use(async (http, next) =>
+{
+    if (http.Request.Path.StartsWithSegments("/api/v1") &&
+        http.Request.Path != "/api/v1/health")
+    {
+        var provided = http.Request.Headers["X-Mock-Api-Key"].ToString();
+        var providedBytes = Encoding.UTF8.GetBytes(provided);
+        var expectedBytes = Encoding.UTF8.GetBytes(key);
+        if (providedBytes.Length != expectedBytes.Length ||
+            !CryptographicOperations.FixedTimeEquals(providedBytes, expectedBytes))
+        {
+            http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await http.Response.WriteAsJsonAsync(new { success = false, error = "MOCK_UNAUTHORIZED" });
+            return;
+        }
+    }
+    await next();
+});
+
+var db = app.Services.GetRequiredService<MockShipmentStore>();
+await db.InitializeAsync(app.Lifetime.ApplicationStopping);
+
+var api = app.MapGroup("/api/v1");
+api.MapGet("/health", () => Results.Ok(new
+{
+    status = "ok", system = "INDEPENDENT_NAFEZA_MOCK", mode = "TEST_ONLY",
+    isRealNafeza = false, hasOwnDataStore = true
+}));
+api.MapGet("/shipments", async (MockShipmentStore store, CancellationToken ct) =>
+    Results.Ok(new { success = true, source = "THIRD_PARTY_MOCK", shipments = await store.ListAsync(ct) }));
+
+api.MapGet("/shipments/{aci}", async Task<IResult> (string aci, MockShipmentStore store, CancellationToken ct) =>
+{
+    if (!MockValidation.IsAci(aci))
+        return Results.BadRequest(new { success = false, error = "INVALID_ACI_FORMAT" });
+    var shipment = await store.FindAsync(aci, ct);
+    // Return canonical raw shipment object, as a genuine external API would.
+    // Gateway will deserialize and validate before caching its own copy.
+    return shipment is null
+        ? Results.NotFound(new { success = false, error = "ACI_NOT_FOUND", aci })
+        : Results.Ok(shipment);
+});
+
+api.MapGet("/declarations/{id}", async Task<IResult> (string id, MockShipmentStore store, CancellationToken ct) =>
+{
+    var s = (await store.ListAsync(ct)).FirstOrDefault(x => x.DeclarationNumber == id);
+    return s is null ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
+        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.Area, s.Declarant, s.Containers, s.Items });
+});
+
+api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, MockShipmentStore store, CancellationToken ct) =>
+{
+    if (change is null || !MockValidation.IsAci(change.Acid))
+        return Results.BadRequest(new { success = false, error = "INVALID_ACI_FORMAT" });
+    if (!MockValidation.IsStatus(change.Status))
+        return Results.Json(new { success = false, error = "INVALID_STATUS" }, statusCode: 422);
+    try
+    {
+        var updated = await store.ChangeStatusAsync(change.Acid, change.Status, ct);
+        if (!updated) return Results.NotFound(new { success = false, error = "ACI_NOT_FOUND" });
+        return Results.Ok(new { success = true, change.Acid, change.Status,
+            note = "Mock customs status only; no D365 deduction posted" });
+    }
+    catch (InvalidOperationException)
+    {
+        return Results.Json(new { success = false, error = "DECLARATION_ITEMS_REQUIRED" }, statusCode: 422);
+    }
+});
+
+api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, MockShipmentStore store, CancellationToken ct) =>
+{
+    var ships = body?.Shipments;
+    if (ships is not { Count: > 0 and <= 100 })
+        return Results.BadRequest(new { success = false, error = "IMPORT_SIZE_INVALID", expected = "1..100" });
+    if (ships.Any(x => x is null) ||
+        ships.Select(x => x.Acid).Distinct(StringComparer.Ordinal).Count() != ships.Count)
+        return Results.Conflict(new { success = false, error = "DUPLICATE_OR_NULL_SHIPMENT" });
+    var errors = ships.SelectMany(MockValidation.Validate).Distinct().Take(20).ToList();
+    if (errors.Count > 0)
+        return Results.Json(new { success = false, error = "VALIDATION_FAILED", details = errors }, statusCode: 422);
+    var count = await store.ImportAsync(ships, ct);
+    return Results.Ok(new { success = true, imported = count, source = "THIRD_PARTY_MOCK" });
+});
+
+api.MapPost("/admin/reset", async Task<IResult> (MockShipmentStore store, IConfiguration cfg, CancellationToken ct) =>
+{
+    if (!cfg.GetValue<bool>("Mock:AllowReset"))
+        return Results.Json(new { success = false, error = "RESET_DISABLED" }, statusCode: 403);
+    await store.ResetAsync(ct);
+    return Results.Ok(new { success = true, restoredSeed = 3 });
+});
+
+app.Run();
