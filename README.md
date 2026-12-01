@@ -105,3 +105,7 @@ source is independent, and allows testing source updates, 401/404 and mapping.
 The independent mock is **not** official NAFEZA, and the
 `/api/v1/integration/d365/preview` endpoint never posts into Dynamics.
 Do not deploy mock data or demo API keys to production.
+
+## Bidirectional customs workflow — MOCK only
+
+Read [Integration Technical Specification](docs/INTEGRATION_TECHNICAL_SPECIFICATION.md) for five integration points, DTOs, validation, error codes and UAT. The Gateway portal now has **التكامل في الاتجاهين** and the independent Mock portal can publish versioned customs certificates. Run Gateway in MOCK mode; install .NET 9 and .NET 10 SDKs. The mock stores acknowledgments and reported approvals, never actual D365 quota postings.
