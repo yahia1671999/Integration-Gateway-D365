@@ -110,8 +110,8 @@ public sealed class PostgresShipmentStore(NpgsqlDataSource dataSource, IConfigur
             """, conn))
             await init.ExecuteNonQueryAsync(ct);
 
-        // Never seed synthetic test data into a LIVE database.
-        if ((configuration["Gateway:Mode"] ?? "SIMULATION").Equals("LIVE", StringComparison.OrdinalIgnoreCase)) return;
+        // Seed test fixtures only in SIMULATION. MOCK and LIVE must not preload Gateway data.
+        if (!(configuration["Gateway:Mode"] ?? "SIMULATION").Equals("SIMULATION", StringComparison.OrdinalIgnoreCase)) return;
         // Non-destructive seed in SIMULATION only. Existing IDs remain unchanged.
         foreach (var s in DemoSeed.Read())
         {
