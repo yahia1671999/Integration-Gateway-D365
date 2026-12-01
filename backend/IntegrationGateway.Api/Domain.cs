@@ -74,7 +74,7 @@ public sealed record AuditEntry(
 
 public static class ShipmentRules
 {
-    private static readonly Regex AciPattern = new(@"^\d{19}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex AciPattern = new(@"\A[0-9]{19}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly HashSet<string> AllowedStatuses =
         ["SHIPMENT_RECEIVED", "UNDER_REVIEW", "NOT_READY", "READY_FOR_DEDUCTION"];
 
