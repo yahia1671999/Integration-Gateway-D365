@@ -206,6 +206,34 @@ var auditEndpoint = endpoints.MapGet("/integration/logs", async Task<IResult> (
     return Results.Ok(new { success = true, logs = await db.AuditAsync(Math.Clamp(take ?? 100, 1, 500), ct) });
 });
 
+// Test-only D365 mapping preview: shows the proposed X++ payload but never forwards it.
+// Requires the configured Gateway demo key and a previously looked-up shipment.
+endpoints.MapPost("/integration/d365/preview", async Task<IResult> (
+    D365SyncRequest request, IShipmentStore db, IConfiguration c, HttpContext http, CancellationToken ct) =>
+{
+    if (mode == "LIVE") return Results.Json(new { error = "PREVIEW_DISABLED_IN_LIVE" }, statusCode: 403);
+    if (RequireDemoKey(http, c) is { } denied) return denied;
+    if (!ShipmentRules.IsValidAci(request.Acid))
+        return Results.BadRequest(new { error = "INVALID_ACID_FORMAT" });
+    if (request.Operation is not ("SHIPMENT" or "DECLARATION_READY"))
+        return Results.BadRequest(new { error = "UNSUPPORTED_OPERATION" });
+    if (!System.Text.RegularExpressions.Regex.IsMatch(request.LegalEntity ?? "", "^[A-Za-z0-9]{1,8}$"))
+        return Results.BadRequest(new { error = "INVALID_LEGAL_ENTITY" });
+    var shipment = await db.FindAsync(request.Acid, ct);
+    if (shipment is null) return Results.NotFound(new { error = "SHIPMENT_NOT_CACHED" });
+    if (request.Operation == "DECLARATION_READY" && shipment.Status != "READY_FOR_DEDUCTION")
+        return Results.Conflict(new { error = "NOT_READY_FOR_DEDUCTION" });
+    var correlationId = http.Items["CorrelationId"]?.ToString() ?? Guid.NewGuid().ToString("N");
+    await Audit(db, http, request.Acid, "D365_MAPPING_PREVIEW", "SUCCESS", request.Operation, ct);
+    return Results.Ok(new
+    {
+        success = true, previewOnly = true, forwarded = false, deductionPerformed = false,
+        note = "Proposed X++ service contract only. Dynamics has not received this payload.",
+        request = new { acid = shipment.Acid, legalEntity = request.LegalEntity,
+            operation = request.Operation, shipment, correlationId }
+    });
+});
+
 var syncEndpoint = endpoints.MapPost("/integration/d365/sync", async Task<IResult> (
     D365SyncRequest request, IShipmentStore db, D365Connector d365, HttpContext http, CancellationToken ct) =>
 {
