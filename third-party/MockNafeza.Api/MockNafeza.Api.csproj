@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Update="Seed/shipments.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="wwwroot/index.html" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
