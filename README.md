@@ -85,3 +85,8 @@ A build pipeline in `.github/workflows/build.yml` builds both applications and s
 ## Integration boundaries / next steps
 
 The NAFEZA official REST routes, authentication headers, payload schema and event readiness contract are not supplied. The D365 X++ custom service endpoint and mapping, Entra app registration and legal entity mapping are also pending. Connectors are intentionally disabled until those contracts are approved. **A successful demo is not proof of live integration or deduction.** Dynamics remains the system that validates and posts quota deductions.
+
+## Data contract / field dictionary
+
+- [Data Dictionary (all C# fields, data types, validation, JSON responses and proposed NAFEZA ↔ D365 mapping)](docs/DATA_DICTIONARY.md)
+- **Source of truth:** `backend/IntegrationGateway.Api/Domain.cs`; external mappings are unapproved until NAFEZA and D365 teams confirm them.
