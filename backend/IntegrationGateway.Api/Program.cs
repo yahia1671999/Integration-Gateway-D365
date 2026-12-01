@@ -9,7 +9,7 @@ var config = builder.Configuration;
 var mode = (config["Gateway:Mode"] ?? "SIMULATION").ToUpperInvariant();
 var persistence = (config["Gateway:Persistence"] ?? "Memory").ToUpperInvariant();
 var authMode = config["Auth:Mode"] ?? "ApiKey";
-if (mode is not ("SIMULATION" or "LIVE")) throw new InvalidOperationException("Gateway mode must be SIMULATION or LIVE");
+if (mode is not ("SIMULATION" or "MOCK" or "LIVE")) throw new InvalidOperationException("Gateway mode must be SIMULATION, MOCK or LIVE");
 if (persistence is not ("MEMORY" or "POSTGRES")) throw new InvalidOperationException("Storage must be Memory or Postgres");
 if (mode == "LIVE")
 {
@@ -85,6 +85,8 @@ app.Use(async (ctx, next) =>
     ctx.Response.Headers["X-Correlation-ID"] = cid;
     await next(ctx);
 });
+if (mode == "MOCK" && !app.Services.GetRequiredService<NafezaConnector>().IsConfigured)
+    throw new InvalidOperationException("MOCK requires Nafeza:Enabled with HTTPS or loopback HTTP mock URL and a valid API key");
 if (mode == "LIVE" &&
     (!app.Services.GetRequiredService<NafezaConnector>().IsConfigured ||
      !app.Services.GetRequiredService<D365Connector>().IsConfigured))
@@ -98,6 +100,7 @@ api.MapGet("/health", (IConfiguration c) => Results.Ok(new
     status = "ok", backend = "ASP.NET Core 10", mode,
     persistence = persistence == "POSTGRES" ? "Postgres" : "Memory",
     nafezaConnected = false, d365Connected = false,
+    thirdPartyMockMode = mode == "MOCK",
     nafezaConfigured = c.GetValue<bool>("Nafeza:Enabled"),
     d365Configured = c.GetValue<bool>("D365:Enabled"),
     persistentServerStorage = persistence == "POSTGRES"
@@ -118,7 +121,7 @@ endpoints.MapGet("/shipments/{acid}", async Task<IResult> (
     try
     {
         Shipment? shipment;
-        if (mode == "LIVE")
+        if (mode is "LIVE" or "MOCK")
         {
             shipment = await nafeza.LookupAsync(acid, ct);
             await db.UpsertAsync([shipment], ct);
@@ -132,7 +135,19 @@ endpoints.MapGet("/shipments/{acid}", async Task<IResult> (
     catch (ConnectorContractException e)
     {
         await Audit(db, http, acid, "ACID_LOOKUP", "FAILED", e.Message, ct);
+        if (e.Message == "NAFEZA_ACI_NOT_FOUND")
+            return Results.NotFound(new { success = false, error = "ACID_NOT_FOUND", acid });
         return Results.Json(new { success = false, error = e.Message }, statusCode: 502);
+    }
+    catch (HttpRequestException)
+    {
+        await Audit(db, http, acid, "ACID_LOOKUP", "FAILED", "EXTERNAL_SOURCE_UNAVAILABLE", ct);
+        return Results.Json(new { success = false, error = "EXTERNAL_SOURCE_UNAVAILABLE" }, statusCode: 502);
+    }
+    catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+    {
+        await Audit(db, http, acid, "ACID_LOOKUP", "FAILED", "EXTERNAL_SOURCE_TIMEOUT", ct);
+        return Results.Json(new { success = false, error = "EXTERNAL_SOURCE_TIMEOUT" }, statusCode: 504);
     }
 });
 
@@ -187,7 +202,7 @@ endpoints.MapPost("/simulator/status", async Task<IResult> (
 var auditEndpoint = endpoints.MapGet("/integration/logs", async Task<IResult> (
     int? take, IShipmentStore db, IConfiguration c, HttpContext http, CancellationToken ct) =>
 {
-    if (mode == "SIMULATION" && RequireDemoKey(http, c) is { } denied) return denied;
+    if (mode != "LIVE" && RequireDemoKey(http, c) is { } denied) return denied;
     return Results.Ok(new { success = true, logs = await db.AuditAsync(Math.Clamp(take ?? 100, 1, 500), ct) });
 });
 
