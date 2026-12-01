@@ -58,25 +58,25 @@ jobs:
             if curl -fsS http://127.0.0.1:5090/api/v1/health >/dev/null && curl -fsS http://127.0.0.1:5080/api/v1/health >/dev/null; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:5090/ | grep -q 'محاكي نافذة المستقل'
-          curl -fsS http://127.0.0.1:5080/api/v1/health | grep -q 'thirdPartyMockMode'
+          curl -fsS http://127.0.0.1:5090/ | grep 'محاكي نافذة المستقل' >/dev/null
+          curl -fsS http://127.0.0.1:5080/api/v1/health | grep 'thirdPartyMockMode' >/dev/null
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5090/api/v1/shipments)" = "401"
-          curl -fsS -H 'X-Mock-Api-Key: ci-mock-api-key-very-long-123456789' http://127.0.0.1:5090/api/v1/shipments/4158478851991234001 | grep -q 'NOT_READY'
+          curl -fsS -H 'X-Mock-Api-Key: ci-mock-api-key-very-long-123456789' http://127.0.0.1:5090/api/v1/shipments/4158478851991234001 | grep 'NOT_READY' >/dev/null
           # The independent Gateway cache MUST start empty in MOCK mode.
           curl -fsS http://127.0.0.1:5080/api/v1/shipments | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["shipments"])==0'
-          curl -fsS http://127.0.0.1:5080/api/v1/shipments/4158478851991234001 | grep -q 'NOT_READY'
+          curl -fsS http://127.0.0.1:5080/api/v1/shipments/4158478851991234001 | grep 'NOT_READY' >/dev/null
           curl -fsS http://127.0.0.1:5080/api/v1/shipments | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["shipments"])==1'
           curl -fsS -H 'X-Mock-Api-Key: ci-mock-api-key-very-long-123456789' -H 'Content-Type: application/json' \
             -d '{"acid":"4158478851991234001","status":"READY_FOR_DEDUCTION"}' \
-            http://127.0.0.1:5090/api/v1/admin/status | grep -q 'READY_FOR_DEDUCTION'
-          curl -fsS http://127.0.0.1:5080/api/v1/shipments/4158478851991234001 | grep -q 'READY_FOR_DEDUCTION'
+            http://127.0.0.1:5090/api/v1/admin/status | grep 'READY_FOR_DEDUCTION' >/dev/null
+          curl -fsS http://127.0.0.1:5080/api/v1/shipments/4158478851991234001 | grep 'READY_FOR_DEDUCTION' >/dev/null
           curl -fsS -X POST -H 'X-Gateway-Api-Key: ci-gateway-preview-key-very-long-123456789' -H 'Content-Type: application/json' \
             -d '{"acid":"4158478851991234001","legalEntity":"EG01","operation":"DECLARATION_READY"}' \
             http://127.0.0.1:5080/api/v1/integration/d365/preview \
             | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["previewOnly"] and not d["forwarded"] and not d["deductionPerformed"] and d["request"]["shipment"]["status"]=="READY_FOR_DEDUCTION"'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5080/api/v1/shipments/1234567890123456789)" = "404"
           curl -fsS -H 'X-Gateway-Api-Key: ci-gateway-preview-key-very-long-123456789' \
-            http://127.0.0.1:5080/api/v1/integration/logs | grep -q 'ACID_LOOKUP'
+            http://127.0.0.1:5080/api/v1/integration/logs | grep 'ACID_LOOKUP' >/dev/null
           # Read-only browser authentication diagnostic must not change mock workflow state.
           test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:5080/api/v1/integration/connection-test?acid=4158478851991234001')" = "401"
           curl -fsS -H "X-Gateway-Api-Key: $Gateway__ApiKey" 'http://127.0.0.1:5080/api/v1/integration/connection-test?acid=4158478851991234001' | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["gatewayAuthenticated"] and x["mockLookupVerified"]'
