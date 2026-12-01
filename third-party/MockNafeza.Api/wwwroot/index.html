@@ -54,6 +54,23 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
  <pre id="details">—</pre>
 </section>
 <section class="panel">
+ <h2>دورة الشهادة الجمركية والاعتمادات الواردة</h2>
+ <p class="muted">بعد اعتماد السداد الوارد من Dynamics عبر Gateway، حدّث الشحنة إلى READY_FOR_DEDUCTION ثم انشر الشهادة. عند ورود عدم مطابقة، صحح بيانات المصدر ثم انشر مراجعة جديدة. لا ينفذ المحاكي أي سداد أو تخصيم فعلي.</p>
+ <div class="toolbar"><button id="workflowRead" type="button">عرض حالة دورة ACI المحدد أعلاه</button></div>
+ <pre id="workflowView">—</pre>
+ <div class="row">
+  <div><label for="certificateNo">رقم الشهادة</label><input id="certificateNo" placeholder="SIM-CERT-001"/></div>
+  <div><label for="revision">المراجعة</label><input id="revision" type="number" min="1" step="1" value="1"/></div>
+  <div><label for="preliminaryNo">الرقم المبدئي</label><input id="preliminaryNo" placeholder="SIM-PRE-001"/></div>
+ </div>
+ <div class="row">
+  <div><label for="date46">تاريخ 46</label><input id="date46" type="date"/></div>
+  <div><label for="interestedParty">صاحب الشأن</label><input id="interestedParty"/></div>
+  <div><label for="correctionNote">سبب / وصف التصحيح عند المراجعة الجديدة</label><input id="correctionNote"/></div>
+ </div>
+ <div class="toolbar" style="margin-top:16px"><button id="publishCertificate" type="button">نشر الشهادة الجمركية التجريبية</button></div>
+</section>
+<section class="panel">
  <h2>استيراد شحنات JSON إلى مصدر البيانات الخارجي</h2>
  <p class="muted">الصيغة: <code>{"shipments":[{"acid":"19 digits",...}]}</code>، بحد أقصى 100 شحنة. الإدخال محصور على بيانات اختبار خيالية.</p>
  <textarea id="jsonInput" placeholder='{"shipments":[{"acid":"...","importerName":"...","commercialRegister":"...","billNumber":"...","status":"NOT_READY","containers":[],"items":[]}]}'></textarea>
@@ -106,6 +123,21 @@ el("import").addEventListener("click",async()=>{
 el("download").addEventListener("click",()=>{
  const blob=new Blob([JSON.stringify({shipments:cache},null,2)],{type:"application/json"});
  const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="mock-nafeza-test-shipments.json";a.click();URL.revokeObjectURL(url)
+});
+async function readWorkflow(){
+ const aci=el("aci").value.trim();
+ if(!/^[0-9]{19}$/.test(aci)){message("حدد ACI من 19 رقمًا",false);return}
+ try{const w=await call("/workflow/"+encodeURIComponent(aci));el("workflowView").textContent=JSON.stringify(w,null,2);
+  if(w.certificate){el("certificateNo").value=w.certificate.certificateNumber;el("revision").value=w.certificate.revision+(w.discrepancy?1:0);}
+  message("تم عرض دورة الإقرار والاستلام",true)
+ }catch(e){el("workflowView").textContent="—"}
+}
+el("workflowRead").addEventListener("click",readWorkflow);
+el("publishCertificate").addEventListener("click",async()=>{
+ const body={messageId:crypto.randomUUID(),acid:el("aci").value.trim(),certificateNumber:el("certificateNo").value.trim(),
+ revision:Number(el("revision").value),preliminaryNumber:el("preliminaryNo").value.trim(),date46:el("date46").value,
+ interestedParty:el("interestedParty").value.trim(),correctionNote:el("correctionNote").value.trim()};
+ try{await call("/admin/workflow/publish-certificate","POST",body);await readWorkflow();message("تم نشر نسخة الشهادة في مصدر البيانات",true)}catch(e){}
 });
 el("reset").addEventListener("click",async()=>{
  if(!confirm("هل تريد استعادة السجلات التجريبية الأصلية وحذف التعديلات المحلية؟"))return;
