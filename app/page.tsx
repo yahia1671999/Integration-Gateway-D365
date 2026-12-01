@@ -5,7 +5,7 @@ type Item={lineNumber:number;description:string;hsCode:string;invoiceValue:numbe
 type Sh={acid:string;importerName:string;commercialRegister:string;manifestNumber:string;billNumber:string;loadingCountry:string;loadingPort:string;dischargePort:string;shippingDate:string;dischargeDate:string;containers:{number:string;description:string}[];invoiceNumber:string;invoiceValue:number;currency:string;declarationNumber:string;area:string;declarant:string;status:string;items:Item[];quotaCode?:string;declarationDate?:string;deliveryOrder?:string;commodity?:string;workstation?:string;customsFee?:number;declaredValue?:number};
 type Event={time:string;acid:string;action:string;status:string};
 const names:Record<string,string>={SHIPMENT_RECEIVED:"تم استقبال الشحنة",UNDER_REVIEW:"تحت المراجعة",NOT_READY:"غير جاهز للتخصيم",READY_FOR_DEDUCTION:"جاهز للتخصيم"};
-const columns=[["dashboard","لوحة التحكم"],["shipments","الشحنات والاستعلام"],["excel","محاكي Excel"],["status","حالات الإقرار"],["logs","سجل العمليات"],["settings","إعدادات الربط"]] as const;
+const columns=[["dashboard","لوحة التحكم"],["shipments","الشحنات والاستعلام"],["excel","محاكي Excel"],["status","حالات الإقرار"],["workflow","التكامل في الاتجاهين"],["logs","سجل العمليات"],["settings","إعدادات الربط"]] as const;
 const fileList=[["Shipments","الشحنات والبوليصة والمستورد"],["Containers","الحاويات المرتبطة بالشحنة"],["Invoices","الفواتير والقيم والعملات"],["Declarations","الإقرارات والحالة والمنطقة"],["DeclarationItems","أصناف الشهادة الجمركية"]];
 export default function Home(){
  const [tab,setTab]=useState("dashboard"),[ships,setShips]=useState<Sh[]>([]),
@@ -111,6 +111,41 @@ export default function Home(){
      setPreview([]);
    }catch{setMsg("تعذر إرسال البيانات إلى .NET Backend")}
  }
+ const [workflowAci,setWorkflowAci]=useState("4158478851991234001");
+ const [workflowOp,setWorkflowOp]=useState("payment-approval");
+ const [workflowJson,setWorkflowJson]=useState("");
+ const [workflowResult,setWorkflowResult]=useState("");
+ const [workflowBusy,setWorkflowBusy]=useState(false);
+ const [certificateRevision,setCertificateRevision]=useState(1);
+ const [certificateNumber,setCertificateNumber]=useState("SIM-CERT-001");
+ function sampleWorkflow(){
+   const common={messageId:crypto.randomUUID(),acid:workflowAci};
+   const sample=workflowOp==="payment-approval"?
+    {...common,legalEntity:"EG01",importPermitNumber:"SIM-PERMIT-001",importDeclarationNumber:"SIM-IMPORT-001",paymentReference:"SIM-PAY-001",paidAmount:100,currency:"EGP",approvedAt:new Date().toISOString()}:
+    workflowOp==="discrepancies"?
+    {...common,certificateNumber,revision:certificateRevision,reason:"اختلاف في وصف الصنف - اختبار",fields:["items[0].description"]}:
+    {...common,certificateNumber,revision:certificateRevision,importPermitNumber:"SIM-PERMIT-001",transactionId:"SIM-D365-TXN-001",quotaCode:"SIM-Q-76041",customsAcceptedValue:2512400,rationedValue:1000,deductedAmount:1000,remainingQuota:5000,currency:"EGP",approvedAt:new Date().toISOString()};
+   setWorkflowJson(JSON.stringify(sample,null,2));
+ }
+ async function runWorkflow(action:string,write=false){
+   if(backendMode!=="MOCK"||!apiKey){setMsg("شغل MOCK وأدخل مفتاح Gateway من الإعدادات");return}
+   if(!/^[0-9]{19}$/.test(workflowAci)){setMsg("رقم ACI يجب أن يكون 19 رقمًا");return}
+   setWorkflowBusy(true);
+   try{
+     let body:string|undefined;
+     if(write){
+       const parsed=JSON.parse(workflowJson);
+       if(parsed.acid!==workflowAci)throw Error("ACI داخل JSON لا يطابق ACI المحدد");
+       body=JSON.stringify(parsed);
+     }
+     const route=write?action:encodeURIComponent(workflowAci)+(action==="certificate"?"/certificate":"");
+     const r=await fetch("/api/v1/workflow/"+route,{method:write?"POST":"GET",headers:{"X-Gateway-Api-Key":apiKey,"Content-Type":"application/json"},body,cache:"no-store"});
+     const d=await r.json();setWorkflowResult(JSON.stringify({httpStatus:r.status,...d},null,2));
+     if(d.certificate){setCertificateNumber(d.certificate.certificateNumber);setCertificateRevision(d.certificate.revision);}
+     setMsg(r.ok?"نجحت رسالة التكامل التجريبية؛ لا يوجد قيد أو تخصيم حقيقي":"رفضت الرسالة: "+(d.error||r.status));
+   }catch(e){setMsg(e instanceof Error?e.message:"فشل الاتصال");}
+   finally{setWorkflowBusy(false)}
+ }
  const statusPill=(s:string)=><span className={"pill "+(s==="READY_FOR_DEDUCTION"?"ready":"")}>{names[s]||s}</span>;
  const field=(k:string,v:unknown)=><div className="detail" key={k}><span>{k}</span><b>{String(v||"—")}</b></div>;
  const table=(list:Sh[])=><div className="table-wrap"><table><thead><tr><th>ACID</th><th>اسم المستورد</th><th>السجل التجاري</th><th>البوليصة</th><th>الفاتورة</th><th>الحالة</th><th>تفاصيل</th></tr></thead><tbody>{list.map(s=><tr key={s.acid}><td>{s.acid}</td><td>{s.importerName}</td><td>{s.commercialRegister}</td><td>{s.billNumber}</td><td>{s.invoiceValue} {s.currency}</td><td>{statusPill(s.status)}</td><td><button className="link" onClick={()=>{setSelected(s.acid);setTab("shipments");log(s.acid,"SHIPMENT_VIEW")}}>عرض ←</button></td></tr>)}</tbody></table></div>;
@@ -119,6 +154,20 @@ export default function Home(){
  {tab==="shipments"&&<><div className="card"><h3>الاستعلام عن رقم ACI / ACID</h3><div className="search"><input value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()}/><button className="primary" onClick={lookup}>استعلام ACI</button></div></div><div className="card"><h3>الشحنات</h3>{table(ships)}</div>{current?<div className="card"><h3>تفاصيل الشحنة {current.acid}</h3>{statusPill(current.status)}<div className="details">{[["المستورد",current.importerName],["السجل التجاري",current.commercialRegister],["المانيفستو",current.manifestNumber],["البوليصة",current.billNumber],["دولة الشحن",current.loadingCountry],["ميناء الشحن",current.loadingPort],["ميناء التفريغ",current.dischargePort],["تاريخ الشحن",current.shippingDate],["تاريخ التفريغ",current.dischargeDate],["الفاتورة",current.invoiceNumber],["القيمة",current.invoiceValue+" "+current.currency],["رقم الإقرار",current.declarationNumber],["كود الحصة",current.quotaCode],["إذن التسليم",current.deliveryOrder],["المشمول",current.commodity],["تاريخ الإقرار",current.declarationDate],["محطة العمل",current.workstation],["رسوم الخدمات (تجريبية)",current.customsFee],["القيمة المقر عنها (تجريبية)",current.declaredValue],["كود العملة من المصدر (غير مفسّر)",current.currency]].map(([k,v])=>field(String(k),v))}</div><h3>الحاويات</h3><div className="table-wrap"><table><thead><tr><th>رقم الحاوية</th><th>الوصف</th></tr></thead><tbody>{current.containers.map((c,i)=><tr key={i}><td>{c.number}</td><td>{c.description}</td></tr>)}</tbody></table></div><h3 style={{marginTop:25}}>أصناف الشهادة الجمركية</h3><div className="table-wrap"><table><thead><tr><th>الصنف</th><th>البند</th><th>القيمة</th><th>العملة</th><th>التحويل</th><th>القيمة النهائية</th><th>المنشأ</th></tr></thead><tbody>{current.items.map(i=><tr key={i.lineNumber}><td>{i.description}</td><td>{i.hsCode}</td><td>{i.invoiceValue}</td><td>{i.currency}</td><td>{i.exchangeRate}</td><td>{i.finalValue}</td><td>{i.originCountry}</td></tr>)}</tbody></table></div></div>:<div className="card">لا توجد شحنة بالرقم المحدد</div>}</>}
  {tab==="excel"&&<div className="columns"><div className="card"><h3>رفع Excel لمحاكاة نافذة</h3><label className="upload">اضغط لاختيار ملف Excel<br/><br/><small>XLSX / XLS</small><input hidden type="file" accept=".xlsx,.xls" onChange={e=>e.target.files?.[0]&&upload(e.target.files[0])}/></label><button className="outline" onClick={tmpl}>تنزيل نموذج Excel</button>{preview.length>0&&<><p>معاينة {preview.length} شحنة</p>{table(preview)}<button className="primary" onClick={importData}>اعتماد الاستيراد إلى المحاكي</button></>}</div><div className="card"><h3>أوراق ملف Excel</h3>{fileList.map(([a,b])=><div className="statusrow" key={a}><b>{a}</b><span className="muted">{b}</span></div>)}<p className="muted">ملفات Excel تُقرأ في المتصفح ثم تُرسل إلى .NET API عند الضغط على اعتماد الاستيراد. لا يوجد اتصال حي بنافذة أو Dynamics.</p></div></div>}
  {tab==="status"&&<div className="columns"><div className="card"><h3>محاكاة تحديث حالة الإقرار</h3><p>اختر الشحنة</p><select value={selected} onChange={e=>setSelected(e.target.value)}>{ships.map(s=><option value={s.acid} key={s.acid}>{s.acid} — {s.importerName}</option>)}</select><p>الحالة الحالية: {current?statusPill(current.status):"غير موجود"}</p><div className="actions"><button className="outline" onClick={()=>status("UNDER_REVIEW")}>تحت المراجعة</button><button className="outline" onClick={()=>status("NOT_READY")}>غير جاهز</button><button className="primary" onClick={()=>status("READY_FOR_DEDUCTION")}>جاهز للتخصيم</button></div></div><div className="card"><h3>التحقق من شروط الجاهزية</h3><div className="statusrow">ACID <span>{current?.acid?"✓":"✕"}</span></div><div className="statusrow">رقم الإقرار <span>{current?.declarationNumber?"✓":"✕"}</span></div><div className="statusrow">أصناف الشهادة <span>{current?.items.length?"✓":"✕"}</span></div><div className="statusrow">حالة الجاهزية <span>{current?.status==="READY_FOR_DEDUCTION"?"✓":"✕"}</span></div><p className="muted">إتاحة التخصيم لا تعني تنفيذ خصم فعلي؛ يجب أن ينفذ Dynamics التخصيم وفق قواعده.</p></div></div>}
+ {tab==="workflow"&&<div className="columns">
+ <div className="card"><h3>اختبار دورة الربط (محاكاة طلبات Dynamics)</h3>
+ <p className="muted">نافذة هي مصدر الشهادة، وDynamics هو مصدر الاعتماد المالي. هذه الشاشة لا تنفذ سدادًا أو تخصيمًا. استخدم مفتاح Gateway من الإعدادات ووضع MOCK.</p>
+ <label>ACI ID</label><input value={workflowAci} onChange={e=>{setWorkflowAci(e.target.value);setWorkflowResult("");setWorkflowJson("")}} style={{width:"100%",padding:10,margin:"8px 0"}}/>
+ <div className="actions"><button className="outline" disabled={workflowBusy} onClick={()=>runWorkflow("status")}>عرض حالة الدورة</button><button className="outline" disabled={workflowBusy} onClick={()=>runWorkflow("certificate")}>استلام الشهادة</button></div>
+ <h3 style={{marginTop:20}}>إرسال رسالة من Dynamics إلى نافذة</h3>
+ <select value={workflowOp} onChange={e=>{setWorkflowOp(e.target.value);setWorkflowJson("")}} style={{width:"100%"}}>
+ <option value="payment-approval">اعتماد الإقرار بعد السداد</option><option value="discrepancies">إرسال عدم المطابقة</option><option value="deduction-approval">اعتماد التخصيم النهائي</option>
+ </select>
+ <div className="actions"><button className="outline" onClick={sampleWorkflow}>توليد JSON تجريبي</button><button className="primary" disabled={workflowBusy||!workflowJson} onClick={()=>runWorkflow(workflowOp,true)}>إرسال الرسالة إلى المحاكي</button></div>
+ <textarea aria-label="Integration JSON" value={workflowJson} onChange={e=>setWorkflowJson(e.target.value)} rows={16} dir="ltr" style={{width:"100%",fontFamily:"monospace",fontSize:12,marginTop:12}}/>
+ <p className="muted">لا تغيّر messageId عند إعادة محاولة إرسال نفس الرسالة. استخدم معرفًا جديدًا لعملية مختلفة.</p>
+ </div><div className="card"><h3>نتيجة التكامل وسجل الاعتمادات</h3><p className="muted">حالة HTTP والاستجابة من مصدر البيانات الخارجي.</p><pre dir="ltr" style={{fontSize:12,textAlign:"left",whiteSpace:"pre-wrap",wordBreak:"break-word",maxHeight:800,overflow:"auto"}}>{workflowResult||"—"}</pre></div>
+ </div>}
  {tab==="logs"&&<div className="card"><h3>سجل عمليات المحاكي</h3><div className="table-wrap"><table><thead><tr><th>الوقت</th><th>ACID</th><th>العملية</th><th>النتيجة</th></tr></thead><tbody>{logs.map((e,i)=><tr key={i}><td>{e.time}</td><td>{e.acid}</td><td>{e.action}</td><td>{e.status}</td></tr>)}</tbody></table></div></div>}
  {tab==="settings"&&<div className="columns"><div className="card"><h3>حالة التكامل</h3><div className="statusrow">ASP.NET Core Backend <b>{backendOnline?"Connected":"Disconnected"}</b></div><p>مفتاح API الخاص ببيئة المحاكاة فقط (لا يتم حفظه في المتصفح)</p><input type="password" autoComplete="off" value={apiKey} onChange={e=>setApiKey(e.target.value)} placeholder="X-Gateway-Api-Key" style={{width:"100%",padding:12,border:"1px solid #d7e3ec",borderRadius:7}}/><div className="statusrow">مصدر بيانات نافذة <b>{backendMode==="MOCK"?"Third-Party Mock API (Port 5090)":"Not Connected"}</b></div><div className="statusrow">Dynamics 365 <b>Not Configured</b></div><div className="statusrow">Backend Mode <b>{backendMode}</b></div></div><div className="card"><h3>API Endpoints</h3><div className="endpoint">GET /api/v1/health</div><div className="endpoint">GET /api/v1/shipments/4158478851991234001</div><div className="endpoint">POST /api/v1/simulator/import</div><div className="endpoint">POST /api/v1/simulator/status</div><div className="endpoint">POST /api/v1/integration/d365/preview</div>{backendMode==="MOCK"&&<div style={{marginTop:20}}>
  <h3>معاينة رسالة Dynamics (بدون إرسال)</h3>

@@ -7,6 +7,7 @@ var key = builder.Configuration["Mock:ApiKey"];
 if (string.IsNullOrWhiteSpace(key) || key.Length < 20)
     throw new InvalidOperationException("Set Mock__ApiKey to a random 20+ character secret before starting MockNafeza");
 builder.Services.AddSingleton<MockShipmentStore>();
+builder.Services.AddSingleton<CustomsWorkflowStore>();
 
 var app = builder.Build();
 app.UseDefaultFiles();
@@ -33,7 +34,9 @@ app.Use(async (http, next) =>
 var db = app.Services.GetRequiredService<MockShipmentStore>();
 await db.InitializeAsync(app.Lifetime.ApplicationStopping);
 
+await app.Services.GetRequiredService<CustomsWorkflowStore>().Initialize(app.Lifetime.ApplicationStopping);
 var api = app.MapGroup("/api/v1");
+api.MapCustomsWorkflow();
 api.MapGet("/health", () => Results.Ok(new
 {
     status = "ok", system = "INDEPENDENT_NAFEZA_MOCK", mode = "TEST_ONLY",
@@ -95,11 +98,12 @@ api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, MockS
     return Results.Ok(new { success = true, imported = count, source = "THIRD_PARTY_MOCK" });
 });
 
-api.MapPost("/admin/reset", async Task<IResult> (MockShipmentStore store, IConfiguration cfg, CancellationToken ct) =>
+api.MapPost("/admin/reset", async Task<IResult> (MockShipmentStore store, CustomsWorkflowStore workflow, IConfiguration cfg, CancellationToken ct) =>
 {
     if (!cfg.GetValue<bool>("Mock:AllowReset"))
         return Results.Json(new { success = false, error = "RESET_DISABLED" }, statusCode: 403);
     await store.ResetAsync(ct);
+    await workflow.Reset(ct);
     return Results.Ok(new { success = true, restoredSeed = 3 });
 });
 
