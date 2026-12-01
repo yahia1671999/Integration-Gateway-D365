@@ -3,8 +3,6 @@ using System.Text;
 using MockNafeza.Api;
 
 var builder = WebApplication.CreateBuilder(args);
-// Serve the independent administration portal reliably when launched from repo root.
-builder.WebHost.UseWebRoot(Path.Combine(AppContext.BaseDirectory, "wwwroot"));
 var key = builder.Configuration["Mock:ApiKey"];
 if (string.IsNullOrWhiteSpace(key) || key.Length < 20)
     throw new InvalidOperationException("Set Mock__ApiKey to a random 20+ character secret before starting MockNafeza");
