@@ -4,10 +4,36 @@ import * as XLSX from "xlsx";
 type Item={lineNumber:number;description:string;hsCode:string;invoiceValue:number;currency:string;exchangeRate:number;finalValue:number;originCountry:string};
 type Sh={acid:string;importerName:string;commercialRegister:string;manifestNumber:string;billNumber:string;loadingCountry:string;loadingPort:string;dischargePort:string;shippingDate:string;dischargeDate:string;containers:{number:string;description:string}[];invoiceNumber:string;invoiceValue:number;currency:string;declarationNumber:string;area:string;declarant:string;status:string;items:Item[];quotaCode?:string;declarationDate?:string;deliveryOrder?:string;commodity?:string;workstation?:string;customsFee?:number;declaredValue?:number};
 type Event={time:string;acid:string;action:string;status:string};
+type ConnectionCheck={state:"idle"|"checking"|"passed"|"failed";gateway:boolean;mock:boolean;detail:string;correlation?:string;checkedAt?:string};
+const initialConnection:ConnectionCheck={state:"idle",gateway:false,mock:false,detail:"لم يتم التحقق من المفتاح بعد"};
+function normalizeAci(value:string):string {
+ return value.replace(/[\s\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g,"")
+  .replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660))
+  .replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0));
+}
+function validAci(value:string):boolean {return value.length===19&&/^[0-9]+$/.test(value);}
+function integrationError(code:string,status:number):string {
+ const labels:Record<string,string>={
+  INVALID_ACID_FORMAT:"رقم ACI غير صالح",
+  ACID_NOT_FOUND:"رقم ACI غير موجود في مصدر البيانات",
+  NAFEZA_ACI_NOT_FOUND:"رقم الاختبار غير موجود داخل محاكي نافذة",
+  NAFEZA_UPSTREAM_401:"مفتاح نافذة في إعدادات Gateway غير مطابق لمفتاح المحاكي",
+  NAFEZA_UPSTREAM_403:"محاكي نافذة رفض صلاحية الاتصال",
+  NAFEZA_PAYLOAD_MAPPING_REQUIRED:"استجابة نافذة لا تطابق عقد بيانات الشحنة",
+  NAFEZA_CONNECTOR_NOT_CONFIGURED:"إعدادات اتصال Gateway بنافذة غير مكتملة",
+  EXTERNAL_SOURCE_UNAVAILABLE:"محاكي نافذة غير متاح؛ تحقق من تشغيل Port 5090",
+  EXTERNAL_SOURCE_TIMEOUT:"انتهت مهلة الاتصال بمحاكي نافذة",
+  API_KEY_NOT_CONFIGURED:"مفتاح Gateway غير مضبوط في Backend",
+  MOCK_MODE_REQUIRED:"اختبار الاتصال متاح في وضع MOCK فقط"
+ };
+ return (labels[code]||(status===401?"مفتاح Gateway غير صحيح":code||"تعذر الاتصال"))+" (HTTP "+status+")";
+}
 const names:Record<string,string>={SHIPMENT_RECEIVED:"تم استقبال الشحنة",UNDER_REVIEW:"تحت المراجعة",NOT_READY:"غير جاهز للتخصيم",READY_FOR_DEDUCTION:"جاهز للتخصيم"};
 const columns=[["dashboard","لوحة التحكم"],["shipments","الشحنات والاستعلام"],["excel","محاكي Excel"],["status","حالات الإقرار"],["workflow","التكامل في الاتجاهين"],["logs","سجل العمليات"],["settings","إعدادات الربط"]] as const;
 const fileList=[["Shipments","الشحنات والبوليصة والمستورد"],["Containers","الحاويات المرتبطة بالشحنة"],["Invoices","الفواتير والقيم والعملات"],["Declarations","الإقرارات والحالة والمنطقة"],["DeclarationItems","أصناف الشهادة الجمركية"]];
 export default function Home(){
+ const [connection,setConnection]=useState<ConnectionCheck>(initialConnection);
+ const [lookupBusy,setLookupBusy]=useState(false);
  const [tab,setTab]=useState("dashboard"),[ships,setShips]=useState<Sh[]>([]),
  [logs,setLogs]=useState<Event[]>([]),[acid,setAcid]=useState("4158478851991234001"),
  [selected,setSelected]=useState("4158478851991234001"),[msg,setMsg]=useState(""),
@@ -37,19 +63,43 @@ export default function Home(){
  useEffect(()=>{if(tab==="logs"&&backendOnline&&apiKey)void refreshLogs()},[tab,backendOnline,apiKey]);
  const current=ships.find(s=>s.acid===selected),ready=ships.filter(s=>s.status==="READY_FOR_DEDUCTION").length;
  function log(a:string,action:string,status="SUCCESS"){setLogs(p=>[{time:new Date().toLocaleString("ar-EG"),acid:a,action,status},...p].slice(0,200))}
+ async function testConnection(){
+   const probe=normalizeAci(acid);
+   const secret=apiKey.trim();
+   if(!secret){setConnection({...initialConnection,state:"failed",detail:"أدخل مفتاح Gateway أولًا"});return;}
+   if(!validAci(probe)){setConnection({...initialConnection,state:"failed",detail:"أدخل رقم ACI تجريبيًا صالحًا (19 رقمًا)"});return;}
+   setApiKey(secret);setAcid(probe);setConnection({...initialConnection,state:"checking",detail:"جاري التحقق من Gateway ومصدر نافذة..."});
+   try{
+     const r=await fetch("/api/v1/integration/connection-test?acid="+encodeURIComponent(probe),
+       {headers:{"X-Gateway-Api-Key":secret},cache:"no-store"});
+     const d=await r.json().catch(()=>({}));
+     if(r.ok&&d.gatewayAuthenticated===true){setBackendOnline(true);setBackendMode(d.mode||"MOCK");}
+     const verified=r.ok&&d.success===true&&d.gatewayAuthenticated===true&&d.mockLookupVerified===true&&d.acid===probe;
+     setConnection({state:verified?"passed":"failed",gateway:d.gatewayAuthenticated===true,mock:verified,
+       detail:verified?"تم التحقق من المفتاح واستدعاء الشحنة فعليًا من نافذة عبر Gateway":
+        integrationError(d.error||(r.status===401?"":r.status===404?"مسار اختبار الاتصال غير متاح؛ حدّث Backend وأعد تشغيله":"استجابة اختبار غير متوقعة"),r.status),
+       correlation:d.correlationId||r.headers.get("X-Correlation-ID")||undefined,checkedAt:d.checkedAt});
+   }catch{setConnection({...initialConnection,state:"failed",detail:"تعذر الوصول إلى Gateway عبر البورتال؛ تحقق من Port 5080 و DOTNET_BACKEND_URL"});}
+ }
  async function lookup(){
-   const key=acid.trim();
-   if(!/^[0-9]{19}$/.test(key)){setMsg("رقم ACI يجب أن يتكون من 19 رقمًا");return}
-   if(!backendOnline){setMsg("تعذر الاستعلام: شغّل ASP.NET Core Backend أولًا");return}
+   const key=normalizeAci(acid);
+   if(!validAci(key)){setMsg("رقم ACI يجب أن يتكون من 19 رقمًا؛ العدد المدخل بعد التنظيف: "+key.length);return;}
+   if(lookupBusy)return;
+   setAcid(key);setLookupBusy(true);setMsg("جاري الاستعلام عن الشحنة...");
    try{
      const r=await fetch("/api/v1/shipments/"+encodeURIComponent(key),{cache:"no-store"});
-     const data=await r.json();
-     if(!r.ok){setMsg(data.error==="ACID_NOT_FOUND"?"رقم ACI غير موجود":(data.error||"خطأ في الاستعلام"));return}
+     const data=await r.json().catch(()=>({}));
+     if(!r.ok){setMsg(integrationError(data.error,r.status));return;}
+     if(data.success!==true||data.acid!==key||!Array.isArray(data.items)||!Array.isArray(data.containers)){
+       setMsg("استجابة الشحنة غير مطابقة لعقد API");return;
+     }
+     setBackendOnline(true);
      const invoice=data.invoices?.[0]||{};
-     const shipment:Sh={...data,invoiceNumber:invoice.number||"",invoiceValue:invoice.value||0,currency:invoice.currency||"",status:data.declarationStatus};
+     const shipment:Sh={...data,invoiceNumber:invoice.number??"",invoiceValue:invoice.value??0,currency:invoice.currency??"",status:data.declarationStatus};
      setShips(p=>[...p.filter(x=>x.acid!==key),shipment]);
      setSelected(key);setTab("shipments");setMsg(backendMode==="MOCK"?"تم سحب الشحنة عبر HTTP من Third-Party Mock إلى .NET Gateway":"تم جلب الشحنة من .NET API");
-   }catch{setMsg("فشل الاتصال بخدمة .NET للاستعلام")}
+   }catch{setMsg("فشل الاتصال بخدمة .NET للاستعلام؛ تحقق من Port 5080");}
+   finally{setLookupBusy(false);}
  }
  async function status(value:string){
    if(!current)return;
@@ -79,7 +129,7 @@ export default function Home(){
  Declarations:ships.map(s=>({acid:s.acid,declarationNumber:s.declarationNumber,declarationDate:s.declarationDate,area:s.area,declarant:s.declarant,status:s.status,customsFee:s.customsFee,declaredValue:s.declaredValue})),
  DeclarationItems:ships.flatMap(s=>s.items.map(i=>({acid:s.acid,declarationNumber:s.declarationNumber,...i})))
  };Object.entries(sheets).forEach(([n,v])=>XLSX.utils.book_append_sheet(b,XLSX.utils.json_to_sheet(v),n));XLSX.writeFile(b,"NAFEZA_Three_Synthetic_Shipments.xlsx")}
- async function upload(file:File){try{const w=XLSX.read(await file.arrayBuffer(),{type:"array"});const rows=(n:string):Record<string,any>[]=>w.Sheets[n]?XLSX.utils.sheet_to_json(w.Sheets[n],{defval:"",raw:false}):[];const ss=rows("Shipments"),cc=rows("Containers"),ii=rows("Invoices"),dd=rows("Declarations"),jj=rows("DeclarationItems");if(!ss.length)throw Error("يجب وجود ورقة Shipments");const parsed:Sh[]=ss.map(r=>{const a=String(r.acid||r.ACID||"").trim(),inv=ii.find(x=>String(x.acid)===a),dec=dd.find(x=>String(x.acid)===a);if(!/^\d{19}$/.test(a)||!r.importerName||!r.commercialRegister)throw Error("رقم ACID يجب أن يكون 19 رقمًا، مع استكمال بيانات المستورد والسجل التجاري");const containers=cc.filter(x=>String(x.acid)===a).map(x=>({number:String(x.number),description:String(x.description||"")}));const items=jj.filter(x=>String(x.acid)===a).map((x,i)=>({lineNumber:Number(x.lineNumber||i+1),description:String(x.description||""),hsCode:String(x.hsCode||""),invoiceValue:Number(x.invoiceValue||0),currency:String(x.currency||"USD"),exchangeRate:Number(x.exchangeRate||0),finalValue:Number(x.finalValue||0),originCountry:String(x.originCountry||"")}));return {acid:a,importerName:String(r.importerName),commercialRegister:String(r.commercialRegister),manifestNumber:String(r.manifestNumber||""),billNumber:String(r.billNumber||""),loadingCountry:String(r.loadingCountry||""),loadingPort:String(r.loadingPort||""),dischargePort:String(r.dischargePort||""),shippingDate:String(r.shippingDate||""),dischargeDate:String(r.dischargeDate||""),containers,invoiceNumber:String(inv?.invoiceNumber||r.invoiceNumber||""),invoiceValue:Number(inv?.invoiceValue||r.invoiceValue||0),currency:String(inv?.currency||r.currency||"1"),declarationNumber:String(dec?.declarationNumber||""),area:String(dec?.area||""),declarant:String(dec?.declarant||""),status:String(dec?.status||"NOT_READY"),quotaCode:String(r.quotaCode||""),deliveryOrder:String(r.deliveryOrder||""),commodity:String(r.commodity||""),workstation:String(r.workstation||""),declarationDate:String(dec?.declarationDate||""),customsFee:Number(dec?.customsFee||0),declaredValue:Number(dec?.declaredValue||0),items}});if(new Set(parsed.map(x=>x.acid)).size!==parsed.length)throw Error("تكرار ACID في ملف الشحنات");setPreview(parsed);setMsg("تمت قراءة "+parsed.length+" شحنة. اضغط اعتماد الاستيراد بعد المراجعة.")}catch(e){setPreview([]);setMsg("خطأ في قراءة Excel: "+(e instanceof Error?e.message:"Unknown"))}}
+ async function upload(file:File){try{const w=XLSX.read(await file.arrayBuffer(),{type:"array"});const rows=(n:string):Record<string,any>[]=>w.Sheets[n]?XLSX.utils.sheet_to_json(w.Sheets[n],{defval:"",raw:false}):[];const ss=rows("Shipments"),cc=rows("Containers"),ii=rows("Invoices"),dd=rows("Declarations"),jj=rows("DeclarationItems");if(!ss.length)throw Error("يجب وجود ورقة Shipments");const parsed:Sh[]=ss.map(r=>{const a=normalizeAci(String(r.acid||r.ACID||"")),inv=ii.find(x=>String(x.acid)===a),dec=dd.find(x=>String(x.acid)===a);if(!validAci(a)||!r.importerName||!r.commercialRegister)throw Error("رقم ACID يجب أن يكون 19 رقمًا، مع استكمال بيانات المستورد والسجل التجاري");const containers=cc.filter(x=>String(x.acid)===a).map(x=>({number:String(x.number),description:String(x.description||"")}));const items=jj.filter(x=>String(x.acid)===a).map((x,i)=>({lineNumber:Number(x.lineNumber||i+1),description:String(x.description||""),hsCode:String(x.hsCode||""),invoiceValue:Number(x.invoiceValue||0),currency:String(x.currency||"USD"),exchangeRate:Number(x.exchangeRate||0),finalValue:Number(x.finalValue||0),originCountry:String(x.originCountry||"")}));return {acid:a,importerName:String(r.importerName),commercialRegister:String(r.commercialRegister),manifestNumber:String(r.manifestNumber||""),billNumber:String(r.billNumber||""),loadingCountry:String(r.loadingCountry||""),loadingPort:String(r.loadingPort||""),dischargePort:String(r.dischargePort||""),shippingDate:String(r.shippingDate||""),dischargeDate:String(r.dischargeDate||""),containers,invoiceNumber:String(inv?.invoiceNumber||r.invoiceNumber||""),invoiceValue:Number(inv?.invoiceValue||r.invoiceValue||0),currency:String(inv?.currency||r.currency||"1"),declarationNumber:String(dec?.declarationNumber||""),area:String(dec?.area||""),declarant:String(dec?.declarant||""),status:String(dec?.status||"NOT_READY"),quotaCode:String(r.quotaCode||""),deliveryOrder:String(r.deliveryOrder||""),commodity:String(r.commodity||""),workstation:String(r.workstation||""),declarationDate:String(dec?.declarationDate||""),customsFee:Number(dec?.customsFee||0),declaredValue:Number(dec?.declaredValue||0),items}});if(new Set(parsed.map(x=>x.acid)).size!==parsed.length)throw Error("تكرار ACID في ملف الشحنات");setPreview(parsed);setMsg("تمت قراءة "+parsed.length+" شحنة. اضغط اعتماد الاستيراد بعد المراجعة.")}catch(e){setPreview([]);setMsg("خطأ في قراءة Excel: "+(e instanceof Error?e.message:"Unknown"))}}
  async function previewD365(){
    if(backendMode!=="MOCK"){setMsg("معاينة رسالة Dynamics متاحة فقط في وضع Mock");return}
    if(!apiKey){setMsg("أدخل مفتاح Gateway API في إعدادات الربط");return}
@@ -119,7 +169,7 @@ export default function Home(){
  const [certificateRevision,setCertificateRevision]=useState(1);
  const [certificateNumber,setCertificateNumber]=useState("SIM-CERT-001");
  function sampleWorkflow(){
-   const common={messageId:crypto.randomUUID(),acid:workflowAci};
+   const common={messageId:crypto.randomUUID(),acid:normalizeAci(workflowAci)};
    const sample=workflowOp==="payment-approval"?
     {...common,legalEntity:"EG01",importPermitNumber:"SIM-PERMIT-001",importDeclarationNumber:"SIM-IMPORT-001",paymentReference:"SIM-PAY-001",paidAmount:100,currency:"EGP",approvedAt:new Date().toISOString()}:
     workflowOp==="discrepancies"?
@@ -129,16 +179,17 @@ export default function Home(){
  }
  async function runWorkflow(action:string,write=false){
    if(backendMode!=="MOCK"||!apiKey){setMsg("شغل MOCK وأدخل مفتاح Gateway من الإعدادات");return}
-   if(!/^[0-9]{19}$/.test(workflowAci)){setMsg("رقم ACI يجب أن يكون 19 رقمًا");return}
+   const key=normalizeAci(workflowAci);
+   if(!validAci(key)){setMsg("رقم ACI يجب أن يكون 19 رقمًا");return}
    setWorkflowBusy(true);
    try{
      let body:string|undefined;
      if(write){
        const parsed=JSON.parse(workflowJson);
-       if(parsed.acid!==workflowAci)throw Error("ACI داخل JSON لا يطابق ACI المحدد");
+       if(parsed.acid!==key)throw Error("ACI داخل JSON لا يطابق ACI المحدد");
        body=JSON.stringify(parsed);
      }
-     const route=write?action:encodeURIComponent(workflowAci)+(action==="certificate"?"/certificate":"");
+     const route=write?action:encodeURIComponent(key)+(action==="certificate"?"/certificate":"");
      const r=await fetch("/api/v1/workflow/"+route,{method:write?"POST":"GET",headers:{"X-Gateway-Api-Key":apiKey,"Content-Type":"application/json"},body,cache:"no-store"});
      const d=await r.json();setWorkflowResult(JSON.stringify({httpStatus:r.status,...d},null,2));
      if(d.certificate){setCertificateNumber(d.certificate.certificateNumber);setCertificateRevision(d.certificate.revision);}
@@ -150,8 +201,8 @@ export default function Home(){
  const field=(k:string,v:unknown)=><div className="detail" key={k}><span>{k}</span><b>{String(v||"—")}</b></div>;
  const table=(list:Sh[])=><div className="table-wrap"><table><thead><tr><th>ACID</th><th>اسم المستورد</th><th>السجل التجاري</th><th>البوليصة</th><th>الفاتورة</th><th>الحالة</th><th>تفاصيل</th></tr></thead><tbody>{list.map(s=><tr key={s.acid}><td>{s.acid}</td><td>{s.importerName}</td><td>{s.commercialRegister}</td><td>{s.billNumber}</td><td>{s.invoiceValue} {s.currency}</td><td>{statusPill(s.status)}</td><td><button className="link" onClick={()=>{setSelected(s.acid);setTab("shipments");log(s.acid,"SHIPMENT_VIEW")}}>عرض ←</button></td></tr>)}</tbody></table></div>;
  return <div className="shell"><aside><h2>NAFEZA</h2><small>INTEGRATION GATEWAY</small><nav>{columns.map(([id,label])=><button key={id} className={tab===id?"active":""} onClick={()=>{setTab(id);setMsg("")}}>{label}</button>)}</nav><div style={{marginTop:50,fontSize:12}}>● .NET API Integration Mode</div></aside><main><header><span>الجهاز التنفيذي للمنطقة الحرة / Integration Gateway</span><strong>{backendMode==="MOCK"?"THIRD-PARTY MOCK":backendMode}</strong></header><div className="body"><div className="heading"><div><h1>{columns.find(x=>x[0]===tab)?.[1]}</h1><p>منصة ربط نافذة مع Dynamics 365 Finance & Operations</p></div><span className="badge">بيئة اختبار – بدون ربط حي</span></div>{msg&&<div className="notice">{msg}</div>}
- {tab==="dashboard"&&<><div className="stats"><div className="stat"><span>إجمالي الشحنات</span><b>{ships.length}</b></div><div className="stat"><span>جاهز للتخصيم</span><b>{ready}</b></div><div className="stat"><span>غير جاهز</span><b>{ships.length-ready}</b></div><div className="stat"><span>عمليات التكامل</span><b>{logs.length}</b></div></div><div className="columns"><div className="card"><h3>استعلام سريع برقم ACID</h3><p className="muted">استعلام ACI من  {backendMode==="MOCK"?"خدمة Mock NAFEZA الخارجية":"بيانات المحاكاة"} — رقم مكون من 19 خانة</p><div className="search"><input value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()} placeholder="ACID"/><button className="primary" onClick={lookup}>استعلام ACI</button></div></div><div className="card"><h3>حالة قنوات الاتصال</h3><div className="statusrow"><span>ASP.NET Core Backend</span>{backendOnline?"متصل":"غير متصل"}</div><div className="statusrow"><span>NAFEZA Live API</span>غير متصل</div><div className="statusrow"><span>Dynamics 365 F&O</span>غير متصل</div></div></div><div className="card"><h3>الشحنات المتاحة</h3>{table(ships)}</div></>}
- {tab==="shipments"&&<><div className="card"><h3>الاستعلام عن رقم ACI / ACID</h3><div className="search"><input value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()}/><button className="primary" onClick={lookup}>استعلام ACI</button></div></div><div className="card"><h3>الشحنات</h3>{table(ships)}</div>{current?<div className="card"><h3>تفاصيل الشحنة {current.acid}</h3>{statusPill(current.status)}<div className="details">{[["المستورد",current.importerName],["السجل التجاري",current.commercialRegister],["المانيفستو",current.manifestNumber],["البوليصة",current.billNumber],["دولة الشحن",current.loadingCountry],["ميناء الشحن",current.loadingPort],["ميناء التفريغ",current.dischargePort],["تاريخ الشحن",current.shippingDate],["تاريخ التفريغ",current.dischargeDate],["الفاتورة",current.invoiceNumber],["القيمة",current.invoiceValue+" "+current.currency],["رقم الإقرار",current.declarationNumber],["كود الحصة",current.quotaCode],["إذن التسليم",current.deliveryOrder],["المشمول",current.commodity],["تاريخ الإقرار",current.declarationDate],["محطة العمل",current.workstation],["رسوم الخدمات (تجريبية)",current.customsFee],["القيمة المقر عنها (تجريبية)",current.declaredValue],["كود العملة من المصدر (غير مفسّر)",current.currency]].map(([k,v])=>field(String(k),v))}</div><h3>الحاويات</h3><div className="table-wrap"><table><thead><tr><th>رقم الحاوية</th><th>الوصف</th></tr></thead><tbody>{current.containers.map((c,i)=><tr key={i}><td>{c.number}</td><td>{c.description}</td></tr>)}</tbody></table></div><h3 style={{marginTop:25}}>أصناف الشهادة الجمركية</h3><div className="table-wrap"><table><thead><tr><th>الصنف</th><th>البند</th><th>القيمة</th><th>العملة</th><th>التحويل</th><th>القيمة النهائية</th><th>المنشأ</th></tr></thead><tbody>{current.items.map(i=><tr key={i.lineNumber}><td>{i.description}</td><td>{i.hsCode}</td><td>{i.invoiceValue}</td><td>{i.currency}</td><td>{i.exchangeRate}</td><td>{i.finalValue}</td><td>{i.originCountry}</td></tr>)}</tbody></table></div></div>:<div className="card">لا توجد شحنة بالرقم المحدد</div>}</>}
+ {tab==="dashboard"&&<><div className="stats"><div className="stat"><span>إجمالي الشحنات</span><b>{ships.length}</b></div><div className="stat"><span>جاهز للتخصيم</span><b>{ready}</b></div><div className="stat"><span>غير جاهز</span><b>{ships.length-ready}</b></div><div className="stat"><span>عمليات التكامل</span><b>{logs.length}</b></div></div><div className="columns"><div className="card"><h3>استعلام سريع برقم ACID</h3><p className="muted">استعلام ACI من  {backendMode==="MOCK"?"خدمة Mock NAFEZA الخارجية":"بيانات المحاكاة"} — رقم مكون من 19 خانة</p><div className="search"><input aria-label="ACI ID" dir="ltr" inputMode="numeric" value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()} placeholder="ACID"/><button className="primary" disabled={lookupBusy} onClick={lookup}>{lookupBusy?"جاري الاستعلام...":"استعلام ACI"}</button></div></div><div className="card"><h3>حالة قنوات الاتصال</h3><div className="statusrow"><span>ASP.NET Core Backend</span>{backendOnline?"متصل":"غير متصل"}</div><div className="statusrow"><span>NAFEZA Mock (آخر اختبار)</span>{connection.mock?"Verified":"Not verified"}</div><div className="statusrow"><span>NAFEZA Live API</span>غير متصل</div><div className="statusrow"><span>Dynamics 365 F&O</span>غير متصل</div></div></div><div className="card"><h3>الشحنات المتاحة</h3>{table(ships)}</div></>}
+ {tab==="shipments"&&<><div className="card"><h3>الاستعلام عن رقم ACI / ACID</h3><div className="search"><input aria-label="ACI ID" dir="ltr" inputMode="numeric" value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()}/><button className="primary" disabled={lookupBusy} onClick={lookup}>{lookupBusy?"جاري الاستعلام...":"استعلام ACI"}</button></div></div><div className="card"><h3>الشحنات</h3>{table(ships)}</div>{current?<div className="card"><h3>تفاصيل الشحنة {current.acid}</h3>{statusPill(current.status)}<div className="details">{[["المستورد",current.importerName],["السجل التجاري",current.commercialRegister],["المانيفستو",current.manifestNumber],["البوليصة",current.billNumber],["دولة الشحن",current.loadingCountry],["ميناء الشحن",current.loadingPort],["ميناء التفريغ",current.dischargePort],["تاريخ الشحن",current.shippingDate],["تاريخ التفريغ",current.dischargeDate],["الفاتورة",current.invoiceNumber],["القيمة",current.invoiceValue+" "+current.currency],["رقم الإقرار",current.declarationNumber],["كود الحصة",current.quotaCode],["إذن التسليم",current.deliveryOrder],["المشمول",current.commodity],["تاريخ الإقرار",current.declarationDate],["محطة العمل",current.workstation],["رسوم الخدمات (تجريبية)",current.customsFee],["القيمة المقر عنها (تجريبية)",current.declaredValue],["كود العملة من المصدر (غير مفسّر)",current.currency]].map(([k,v])=>field(String(k),v))}</div><h3>الحاويات</h3><div className="table-wrap"><table><thead><tr><th>رقم الحاوية</th><th>الوصف</th></tr></thead><tbody>{current.containers.map((c,i)=><tr key={i}><td>{c.number}</td><td>{c.description}</td></tr>)}</tbody></table></div><h3 style={{marginTop:25}}>أصناف الشهادة الجمركية</h3><div className="table-wrap"><table><thead><tr><th>الصنف</th><th>البند</th><th>القيمة</th><th>العملة</th><th>التحويل</th><th>القيمة النهائية</th><th>المنشأ</th></tr></thead><tbody>{current.items.map(i=><tr key={i.lineNumber}><td>{i.description}</td><td>{i.hsCode}</td><td>{i.invoiceValue}</td><td>{i.currency}</td><td>{i.exchangeRate}</td><td>{i.finalValue}</td><td>{i.originCountry}</td></tr>)}</tbody></table></div></div>:<div className="card">لا توجد شحنة بالرقم المحدد</div>}</>}
  {tab==="excel"&&<div className="columns"><div className="card"><h3>رفع Excel لمحاكاة نافذة</h3><label className="upload">اضغط لاختيار ملف Excel<br/><br/><small>XLSX / XLS</small><input hidden type="file" accept=".xlsx,.xls" onChange={e=>e.target.files?.[0]&&upload(e.target.files[0])}/></label><button className="outline" onClick={tmpl}>تنزيل نموذج Excel</button>{preview.length>0&&<><p>معاينة {preview.length} شحنة</p>{table(preview)}<button className="primary" onClick={importData}>اعتماد الاستيراد إلى المحاكي</button></>}</div><div className="card"><h3>أوراق ملف Excel</h3>{fileList.map(([a,b])=><div className="statusrow" key={a}><b>{a}</b><span className="muted">{b}</span></div>)}<p className="muted">ملفات Excel تُقرأ في المتصفح ثم تُرسل إلى .NET API عند الضغط على اعتماد الاستيراد. لا يوجد اتصال حي بنافذة أو Dynamics.</p></div></div>}
  {tab==="status"&&<div className="columns"><div className="card"><h3>محاكاة تحديث حالة الإقرار</h3><p>اختر الشحنة</p><select value={selected} onChange={e=>setSelected(e.target.value)}>{ships.map(s=><option value={s.acid} key={s.acid}>{s.acid} — {s.importerName}</option>)}</select><p>الحالة الحالية: {current?statusPill(current.status):"غير موجود"}</p><div className="actions"><button className="outline" onClick={()=>status("UNDER_REVIEW")}>تحت المراجعة</button><button className="outline" onClick={()=>status("NOT_READY")}>غير جاهز</button><button className="primary" onClick={()=>status("READY_FOR_DEDUCTION")}>جاهز للتخصيم</button></div></div><div className="card"><h3>التحقق من شروط الجاهزية</h3><div className="statusrow">ACID <span>{current?.acid?"✓":"✕"}</span></div><div className="statusrow">رقم الإقرار <span>{current?.declarationNumber?"✓":"✕"}</span></div><div className="statusrow">أصناف الشهادة <span>{current?.items.length?"✓":"✕"}</span></div><div className="statusrow">حالة الجاهزية <span>{current?.status==="READY_FOR_DEDUCTION"?"✓":"✕"}</span></div><p className="muted">إتاحة التخصيم لا تعني تنفيذ خصم فعلي؛ يجب أن ينفذ Dynamics التخصيم وفق قواعده.</p></div></div>}
  {tab==="workflow"&&<div className="columns">
@@ -169,12 +220,22 @@ export default function Home(){
  </div><div className="card"><h3>نتيجة التكامل وسجل الاعتمادات</h3><p className="muted">حالة HTTP والاستجابة من مصدر البيانات الخارجي.</p><pre dir="ltr" style={{fontSize:12,textAlign:"left",whiteSpace:"pre-wrap",wordBreak:"break-word",maxHeight:800,overflow:"auto"}}>{workflowResult||"—"}</pre></div>
  </div>}
  {tab==="logs"&&<div className="card"><h3>سجل عمليات المحاكي</h3><div className="table-wrap"><table><thead><tr><th>الوقت</th><th>ACID</th><th>العملية</th><th>النتيجة</th></tr></thead><tbody>{logs.map((e,i)=><tr key={i}><td>{e.time}</td><td>{e.acid}</td><td>{e.action}</td><td>{e.status}</td></tr>)}</tbody></table></div></div>}
- {tab==="settings"&&<div className="columns"><div className="card"><h3>حالة التكامل</h3><div className="statusrow">ASP.NET Core Backend <b>{backendOnline?"Connected":"Disconnected"}</b></div><p>مفتاح API الخاص ببيئة المحاكاة فقط (لا يتم حفظه في المتصفح)</p><input type="password" autoComplete="off" value={apiKey} onChange={e=>setApiKey(e.target.value)} placeholder="X-Gateway-Api-Key" style={{width:"100%",padding:12,border:"1px solid #d7e3ec",borderRadius:7}}/><div className="statusrow">مصدر بيانات نافذة <b>{backendMode==="MOCK"?"Third-Party Mock API (Port 5090)":"Not Connected"}</b></div><div className="statusrow">Dynamics 365 <b>Not Configured</b></div><div className="statusrow">Backend Mode <b>{backendMode}</b></div></div><div className="card"><h3>API Endpoints</h3><div className="endpoint">GET /api/v1/health</div><div className="endpoint">GET /api/v1/shipments/4158478851991234001</div><div className="endpoint">POST /api/v1/simulator/import</div><div className="endpoint">POST /api/v1/simulator/status</div><div className="endpoint">POST /api/v1/integration/d365/preview</div>{backendMode==="MOCK"&&<div style={{marginTop:20}}>
+ {tab==="settings"&&<div className="columns"><div className="card"><h3>حالة التكامل</h3><div className="statusrow">ASP.NET Core Backend <b>{backendOnline?"Connected":"Disconnected"}</b></div><p>مفتاح API الخاص ببيئة المحاكاة فقط (لا يتم حفظه في المتصفح)</p><input aria-label="Gateway API Key" dir="ltr" type="password" autoComplete="off" value={apiKey} disabled={connection.state==="checking"} onChange={e=>{setApiKey(e.target.value);setConnection(initialConnection)}} placeholder="X-Gateway-Api-Key" style={{width:"100%",padding:12,border:"1px solid #d7e3ec",borderRadius:7}}/>
+ <label htmlFor="connection-aci" style={{display:"block",marginTop:12}}>رقم ACI لاختبار الاتصال</label>
+ <input id="connection-aci" dir="ltr" inputMode="numeric" value={acid} disabled={connection.state==="checking"} onChange={e=>{setAcid(e.target.value);setConnection(initialConnection)}} style={{width:"100%",padding:12,border:"1px solid #d7e3ec",borderRadius:7}}/>
+ <div className="actions"><button className="primary" disabled={connection.state==="checking"} onClick={testConnection}>{connection.state==="checking"?"جاري التحقق...":"حفظ المفتاح واختبار الاتصال"}</button></div>
+ <div role="status" data-testid="connection-status" style={{padding:12,marginTop:12,border:"1px solid #d7e3ec",borderRadius:8,color:connection.state==="passed"?"#166534":connection.state==="failed"?"#b91c1c":"inherit"}}>
+ <strong>{connection.detail}</strong>
+ <div className="statusrow">Gateway API Key <b>{connection.gateway?"Verified":"Not verified"}</b></div>
+ <div className="statusrow">NAFEZA Mock lookup <b>{connection.mock?"Verified":"Not verified"}</b></div>
+ {connection.checkedAt&&<p>آخر تحقق: {new Date(connection.checkedAt).toLocaleString("ar-EG")}</p>}
+ {connection.correlation&&<small dir="ltr">Correlation ID: {connection.correlation}</small>}
+ </div><p className="muted">المفتاح محفوظ في ذاكرة الصفحة فقط؛ عند تحديث الصفحة أعد إدخاله. الاختبار لا يغير حالة الشحنة ولا ينفذ سدادًا أو تخصيمًا.</p><div className="statusrow">مصدر بيانات نافذة <b>{backendMode==="MOCK"?"Third-Party Mock API (Port 5090)":"Not Connected"}</b></div><div className="statusrow">Dynamics 365 <b>Not Configured</b></div><div className="statusrow">Backend Mode <b>{backendMode}</b></div></div><div className="card"><h3>API Endpoints</h3><div className="endpoint">GET /api/v1/health</div><div className="endpoint">GET /api/v1/integration/connection-test?acid=...</div><div className="endpoint">GET /api/v1/shipments/4158478851991234001</div><div className="endpoint">POST /api/v1/simulator/import</div><div className="endpoint">POST /api/v1/simulator/status</div><div className="endpoint">POST /api/v1/integration/d365/preview</div>{backendMode==="MOCK"&&<div style={{marginTop:20}}>
  <h3>معاينة رسالة Dynamics (بدون إرسال)</h3>
  <p className="muted">بعد الاستعلام عن ACI، يعرض Backend شكل JSON المقترح لـX++ دون تنفيذ تكامل حقيقي أو تخصيم.</p>
  <label htmlFor="mock-legal-entity">Legal Entity</label>
  <input id="mock-legal-entity" value={legalEntity} onChange={e=>setLegalEntity(e.target.value)} maxLength={8} style={{width:"100%",padding:10,marginBottom:10,border:"1px solid #d7e3ec",borderRadius:7}}/>
  <button className="primary" onClick={previewD365}>معاينة D365 JSON</button>
  {d365Preview&&<pre style={{whiteSpace:"pre-wrap",wordBreak:"break-all",maxHeight:350,overflowY:"auto",direction:"ltr",textAlign:"left",padding:12,background:"#f4f7fb",fontSize:11}}>{d365Preview}</pre>}
- </div>}{backendMode==="MOCK"&&<p className="muted">افتح محاكي نافذة المستقل محليًا: http://localhost:5090. غيّر الحالة هناك ثم أعد استعلام ACI هنا.</p>}<p className="muted">تُنفذ الخدمات من ASP.NET Core؛ الربط الحقيقي يتطلب API Contract ومصادقة معتمدة من الجهتين.</p></div></div>}<div className="foot">NAFEZA Integration Gateway | Paradise AI Solutions | Preview MVP v0.1 • No Live Data</div></div></main></div>
+ </div>}{backendMode==="MOCK"&&<p className="muted">افتح محاكي نافذة المستقل محليًا: http://localhost:5090. غيّر الحالة هناك ثم أعد استعلام ACI هنا.</p>}<p className="muted">تُنفذ الخدمات من ASP.NET Core؛ الربط الحقيقي يتطلب API Contract ومصادقة معتمدة من الجهتين.</p></div></div>}<div className="foot">NAFEZA Integration Gateway | Paradise AI Solutions | Preview MVP v0.2.1 • Connection Diagnostics • No Live Data</div></div></main></div>
 }

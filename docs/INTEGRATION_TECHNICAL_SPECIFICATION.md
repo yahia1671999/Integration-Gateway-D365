@@ -162,3 +162,13 @@ Use ACI `4158478851991234001`. Reset only if you intend to discard local test ch
 ## 8. Production handover decisions
 
 Confirm approved source schema, credentials, secure transport, event/poll strategy, API consumers, data ownership, legal entity/quota and certificate IDs, revision semantics, reconciliation, retries/outbox, retention, authorization separation, business tax/rationing formulas, UAT and actual X++ integration. Do not treat the mock API as official or a posted transaction.
+
+
+## 9. Local connection verification (Portal v0.2.1)
+
+In the portal **إعدادات الربط**, enter the Gateway test API key (NOT the Mock API key), use an existing test ACI, then click **حفظ المفتاح واختبار الاتصال**. This is session-memory only; re-enter after refresh. Key edits invalidate the last result. No browser persistent storage is used.
+
+`GET /api/v1/integration/connection-test?acid=4158478851991234001` requires `X-Gateway-Api-Key`, MOCK mode and a valid 19-digit ACI. It uses the actual configured NAFEZA connector to fetch and validate the shipment, without caching it or modifying any workflow state. A 200 response contains `gatewayAuthenticated: true`, `mockLookupVerified: true`, `acid`, `mode`, `checkedAt`, `correlationId`. 401 means bad Gateway key; 502 with NAFEZA_UPSTREAM_401 means the Gateway's upstream Mock key is wrong; 404 may mean the sample shipment is missing; 504 means timeout. This is a point-in-time check, not live monitoring or proof of official NAFEZA/D365 connectivity. The frontend normalizes Arabic-Indic/Persian digits and pasted whitespace/directional marks before validating 19 ASCII digits.
+
+Restart Gateway and Portal after pulling this release; the mock models also changed so restart that process too. Browser regression `tests/portal_connection.py` verifies wrong and correct key, edited-key invalidation, malformed ACI, pasted Arabic-Indic ACI and ordinary ACI against actual services via the Next.js proxy. It requires Python Playwright + Chromium and running services.
+
