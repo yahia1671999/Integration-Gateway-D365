@@ -23,6 +23,8 @@ if (mode == "LIVE")
 }
 
 builder.Services.AddOpenApi();
+builder.Services.AddHttpClient<MockWorkflowRelay>(c=>c.Timeout=TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler { AllowAutoRedirect=false });
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("Gateway.Sync", policy =>
@@ -109,6 +111,8 @@ api.MapGet("/health", (IConfiguration c) => Results.Ok(new
 var endpoints = mode == "LIVE"
     ? app.MapGroup("/api/v1").RequireAuthorization()
     : api;
+
+endpoints.MapMockWorkflow(mode);
 
 endpoints.MapGet("/shipments", async (IShipmentStore db, CancellationToken ct) =>
     Results.Ok(new { success = true, mode, shipments = await db.ListAsync(ct) }));
