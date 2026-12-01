@@ -25,7 +25,34 @@
 
 | JSON field | C# type | Arabic description / الوصف | Example (synthetic) | Current validation / required |
 |---|---|---|---|---|
-| `acid` | `string` | رقم ACI للاستعلام | `"4158478851991234001"` | **Required**, exactly **19 ASCII digits** for current simulator; regex `^\d{19}$` (see note in §8) |
+| `acid` | `string` | رقم ACI للاستعلام | `"4158478851991234001"` | **Required**, exactly **19 decimal digits** under current .NET regex `^\d{19}# Data Dictionary & API Field Mapping — NAFEZA ↔ Dynamics 365 F&O
+
+**Document ID:** NAF-DATA-001  
+**Version:** 1.0 — 2026-12-01  
+**Status:** IMPLEMENTED .NET DTO TYPES + PROPOSED EXTERNAL MAPPINGS (NOT APPROVED)  
+**Source of truth:** `backend/IntegrationGateway.Api/Domain.cs`, `Program.cs`, `Storage.cs`, and `Seed/demo-shipments.json` on the repository's `main` branch.
+
+> This dictionary describes the **actual current ASP.NET Core 10 code**, not a hypothetical NAFEZA contract. The NAFEZA official schema, D365 X++ field names, legal-entity routing, currency lookup and financial deduction contract are **not yet supplied or approved**. Do not treat any proposed mapping as an implemented connection.
+
+## 1. Conventions
+
+| Column | Meaning |
+|---|---|
+| JSON Field | Field seen in JSON requests or the normalized DTO |
+| C# Type | Type declared in the current .NET project |
+| Example | **Fictional** example from the bundled synthetic data, unless specified otherwise |
+| Validation | **Implemented in code**, not an assumed external business rule |
+| Source/Target | Logical intended ownership; official external field names are **TBD** |
+
+**Type rules:** `string` = UTF-8 text, including numeric identifiers; `int` = signed 32-bit integer; `decimal` = .NET decimal (JSON numeric values); `bool` = Boolean; `List<T>` = JSON array; `Guid` = UUID identifier; `DateTimeOffset` = timestamp with offset. These are application DTO types, **not** necessarily the SQL schema of each field.
+
+**Required vs optional:** `ShipmentRules.Validate` is the authoritative **runtime validator** for imported/shipping data. Properties that default to `""`, `0` or `[]` in C# are **not** thereby mandatory on incoming JSON. The OpenAPI file has a `required` list; see **section 9 for discrepancies**.
+
+## 2. Shipment DTO — `Domain.cs > Shipment` (26 properties)
+
+| JSON field | C# type | Arabic description / الوصف | Example (synthetic) | Current validation / required |
+|---|---|---|---|---|
+| `acid` | `string` | رقم ACI للاستعلام | `"4158478851991234001"` | **Required**, ; note: .NET `\d` also matches Unicode decimal digits, so ASCII-only enforcement is **not** implemented (see §9) |
 | `importerName` | `string` | اسم المستورد | `"شركة بورسعيد للتجارة العامة (بيانات اختبار)"` | **Required**, non-blank |
 | `commercialRegister` | `string` | رقم السجل التجاري | `"SIM-CR-096041"` | **Required**, non-blank; no number/length pattern imposed |
 | `quotaCode` | `string` | كود الحصة الاستيرادية | `"SIM-Q-76041"` | Optional; no specific check |
@@ -110,14 +137,14 @@ Requires `X-Gateway-Api-Key` in SIMULATION. Client XLSX upload is normalized to 
 
 | JSON field | C# type | Meaning | Rule |
 |---|---|---|---|
-| `acid` | `string` | معرف الشحنة | Exactly 19 digits |
+| `acid` | `string` | معرف الشحنة | 19 decimal digits under current .NET regex (`\d`, Unicode-capable) |
 | `status` | `string` | الحالة الجديدة | One of the four values in §5 |
 
 ### `D365SyncRequest` → `POST /api/v1/integration/d365/sync`
 
 | JSON field | C# type | Meaning | Rule |
 |---|---|---|---|
-| `acid` | `string` | رقم ACI | Exactly 19 digits |
+| `acid` | `string` | رقم ACI | 19 decimal digits under current .NET regex (`\d`, Unicode-capable) |
 | `legalEntity` | `string` | كود الشركة/الكيان القانوني في D365 | Outbound connector validates **1–8 ASCII letters or numbers** |
 | `operation` | `string` | نوع المزامنة | `SHIPMENT` or `DECLARATION_READY` |
 
@@ -183,7 +210,7 @@ The example Excel workbook had numeric ACI cells displaying 19 digits. Excel's u
 
 | Concept | Current runtime enforcement | OpenAPI declaration | Integration team action |
 |---|---|---|---|
-| Shipment ACI | Exactly 19 digits | string with pattern | Confirm official NAFEZA length and preserve as string |
+| Shipment ACI | 19 decimal digits under current .NET regex (`\d`, Unicode-capable) | string with pattern | Confirm official NAFEZA length and preserve as string |
 | Importer name / CR | Non-blank | Marked required | Confirm real identity and legal entity matching |
 | Bill number | Non-blank | Marked required | Confirm 1:N bill/shipment rules |
 | Containers and items | Arrays cannot be null; **may be empty** except READY requires item | Marked required | Define minimum cardinality for each workflow |
@@ -193,7 +220,7 @@ The example Excel workbook had numeric ACI cells displaying 19 digits. Excel's u
 | Money, FX | decimals; only invoice/line invoice nonnegative enforced | `number` in OpenAPI | Agree decimal precision, rounding and FX source |
 | Container counts | Derived from collection | No persisted counter field | Confirm container identity/uniqueness |
 
-**Recommendation (not implemented):** generate a versioned OpenAPI schema from the DTO and validation rules, implement explicit request validators, canonical `DateOnly` / nullable dates as approved, currency-code mapping table, duplicate checks, and contract tests for NAFEZA ↔ Gateway ↔ X++.
+**Recommendation (not implemented):** generate a versioned OpenAPI schema from the DTO and validation rules, align the ACI regex between .NET and OpenAPI, implement explicit request validators, canonical `DateOnly` / nullable dates as approved, currency-code mapping table, duplicate checks, and contract tests for NAFEZA ↔ Gateway ↔ X++.
 
 ## 10. Database field types in current PostgreSQL persistence
 
