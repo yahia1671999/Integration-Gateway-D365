@@ -1,0 +1,164 @@
+# Integration Technical Specification (ITSD) — Customs ↔ Gateway ↔ Dynamics 365 F&O
+Version 2.0 • 2026-12-01 • **MOCK TEST CONTRACT — NOT OFFICIAL NAFEZA API**
+
+## 1. Business scope and boundaries
+
+Based on the supplied workflow "دورة إجراءات مركز الخدمات الاستيرادية داخل الدائرة الجمركية (جمارك بورسعيد غرب) – الجهاز التنفيذي للمنطقة الحرة محافظة بورسعيد", treating customs as NAFEZA.
+
+| Phase | Owner | Integration action |
+|---|---|---|
+| Shipment/ACI and invoice lookup | NAFEZA | Dynamics reads shipment through Gateway |
+| Search quota, compare paper/automated data, issue import declaration/permit, collect fees | Dynamics | Local ERP operations; no gateway financial posting |
+| Approval after collection | Dynamics | Gateway forwards approved import declaration/payment notification to NAFEZA |
+| Customs procedures and certificate items | NAFEZA | Mock publishes versioned certificate; Dynamics pulls through Gateway |
+| Automated/paper comparison | Dynamics | Gateway forwards discrepancy notice to NAFEZA; corrected source certificate is published in a new revision |
+| Select regulated goods, calculate rationed value, assess available quota, reinforcement/waivers/fees | Dynamics | Remain in D365; must be implemented/validated by X++/functional team |
+| Approve deduction, update quota | Dynamics | Gateway forwards reported approval/result to NAFEZA; no balance calculation in the gateway |
+| Print deduction statement | Dynamics | ERP report, outside mock scope |
+
+The drawing specifies business directions, not the official NAFEZA technical interface. **Pull** of the published certificate is the chosen mock strategy. There is no automatic webhook or push from NAFEZA to D365 in this implementation. The D365 client calls the gateway. One mock workflow case per ACI, one payment approval and one final deduction approval. Multi-permit/partial deductions/reversals require a separately approved contract.
+
+## 2. Deployment and authentication
+
+Use the existing three terminals and setup in [THIRD_PARTY_MOCK.md](THIRD_PARTY_MOCK.md). Current project targets: **Gateway net9.0, MockNafeza net10.0**. Install both corresponding SDKs/runtimes. Existing configurations are preserved.
+
+- Mock source: http://127.0.0.1:5090, header `X-Mock-Api-Key`.
+- Gateway: http://127.0.0.1:5080, header `X-Gateway-Api-Key` for workflow routes.
+- Portal: http://localhost:3000, enter Gateway test key in Settings.
+- All newly added workflow endpoints are restricted to `Gateway__Mode=MOCK`. HTTP mock source allowed on loopback only; HTTPS for external test host. Do not use real records or publish on the internet.
+- Existing live adapters remain unchanged. Official endpoint, schema, auth, and authorization must be approved before LIVE use. No new workflow endpoint sends real financial transactions.
+
+## 3. API endpoints
+
+Gateway base: `/api/v1`. Mock uses same workflow routes with separate authentication; its certificate publication route is administered directly on port 5090.
+
+| ID | Method / gateway path | Direction | Trigger | Output |
+|---|---|---|---|---|
+| INT-01 | GET /shipments/{acid} | D365 → GW → NAFEZA → GW → D365 | ACI lookup | canonical shipment (existing) |
+| INT-02 | POST /workflow/payment-approval | D365 → GW → NAFEZA | approval after payment | receipt |
+| INT-03 | GET /workflow/{acid}/certificate | D365 → GW → NAFEZA → GW → D365 | certificate available/poll or explicit query | published snapshot and revision |
+| INT-04 | POST /workflow/discrepancies | D365 → GW → NAFEZA | paper/automatic mismatch | receipt; opens correction |
+| INT-05 | POST /workflow/deduction-approval | D365 → GW → NAFEZA | posted deduction approved by ERP | receipt (not posting) |
+| MON-01 | GET /workflow/{acid} | Portal/D365 → GW → NAFEZA | monitor case | stage, payment, certificate, discrepancy, deduction, receipts |
+| MON-02 | GET /integration/logs | Portal → Gateway | monitor transport | gateway audit |
+| MOCK-01 | POST /admin/workflow/publish-certificate (port 5090 only) | Customs mock administrator | publish original or corrected certificate | receipt |
+
+## 4. Data dictionary for the new contract
+
+JSON camelCase; text identifiers remain strings, monetary values are C# decimal / JSON number, revision is int, timestamps DateTimeOffset ISO 8601, message ID Guid UUID string. Fields are required unless explicitly marked optional. Format constraints are mock rules, not claims about official formats. All values in examples are synthetic.
+
+### Common message envelope (all four POST bodies)
+| Field | C# / JSON type | Rule |
+|---|---|---|
+| messageId | Guid / string | non-empty UUID; stable across retries |
+| acid | string / string | exactly 19 ASCII digits in workflow mock |
+
+### PaymentApproval (Dynamics source)
+| Field | Type | Meaning / rule |
+|---|---|---|
+| legalEntity | string | ERP legal entity, nonblank max 8 characters |
+| importPermitNumber | string | إذن الاستيراد, nonblank |
+| importDeclarationNumber | string | إقرار الاستيراد issued by ERP, distinct from customs certificate |
+| paymentReference | string | مرجع السداد, nonblank |
+| paidAmount | decimal | nonnegative; reported amount only |
+| currency | string | three uppercase letters, e.g. EGP; no ISO lookup |
+| approvedAt | DateTimeOffset | nondefault ISO 8601 timestamp |
+
+### CertificatePublish (NAFEZA source)
+| Field | Type | Meaning / rule |
+|---|---|---|
+| certificateNumber | string | رقم الشهادة, nonblank |
+| revision | int | first 1, then previous +1 following discrepancy |
+| preliminaryNumber | string | الرقم المبدئي |
+| date46 | string | تاريخ 46, validated yyyy-MM-dd |
+| interestedParty | string | صاحب الشأن |
+| correctionNote | string? | required for a corrected revision, optional for first |
+
+Certificate lookup returns this metadata plus an immutable snapshot of MockShipment, including items, containers and monetary values. The source must contain a READY_FOR_DEDUCTION shipment with item lines before publishing. The source status alone is **not** publication and does not authorize deduction.
+
+### DiscrepancyNotice (Dynamics source)
+| Field | Type | Meaning / rule |
+|---|---|---|
+| certificateNumber | string | matches current certificate |
+| revision | int | matches current revision |
+| reason | string | nonblank reason, max 2000 |
+| fields | List<string> | 1–50 disputed field paths |
+
+### DeductionApproval (Dynamics source)
+| Field | Type | Meaning / rule |
+|---|---|---|
+| certificateNumber | string | current certificate |
+| revision | int | current published revision |
+| importPermitNumber | string | matches approved payment/permit |
+| transactionId | string | ERP transaction reference |
+| quotaCode | string | ERP quota identifier |
+| customsAcceptedValue | decimal | القيمة المقبولة جمركيًا |
+| rationedValue | decimal | القيمة المرشدة |
+| deductedAmount | decimal | reported approved deduction |
+| remainingQuota | decimal | reported remaining quota |
+| currency | string | three uppercase letters |
+| approvedAt | DateTimeOffset | nondefault ISO timestamp |
+
+Amounts must be nonnegative; D365 owns all arithmetic, available-balance validation and actual posting. Gateway and mock do **not** verify tax/fees or calculate deduction. Taxes, exact deduction statement layout and multi-currency rules remain D365 functional requirements.
+
+### Receipt (mock source)
+| Field | Type | Meaning |
+|---|---|---|
+| messageId | Guid | original message |
+| operation | string | PAYMENT_APPROVAL / CERTIFICATE_PUBLICATION / DISCREPANCY / DEDUCTION_APPROVAL |
+| acid | string | workflow key |
+| receiptId | string | unique MOCK receipt |
+| receivedAt | DateTimeOffset | source server receipt time |
+| status | string | ACCEPTED: mock accepted event, not financial posting |
+
+### Additional shipment fields
+`taxRegistrationNumber`, `consignee`, `shipmentType` (string, optional), and `items[].itemCategory` (string, optional). The previous Excel UI does not automatically import/export these new fields; use mock JSON import. Official NAFEZA field names, category/HS lookup values and D365 table mappings TBD.
+
+## 5. State model and idempotency
+
+```text
+AWAITING_PAYMENT_APPROVAL
+  -> PAYMENT_APPROVED
+  -> CERTIFICATE_PUBLISHED (revision 1)
+  -> CORRECTION_REQUIRED (if discrepancy)
+  -> CERTIFICATE_PUBLISHED (revision +1)
+  -> DEDUCTION_APPROVED
+```
+
+- The mock workflow state is saved as a separate JSON file beside its shipment file: `shipments.json.workflow.json` (or `<Mock__DataFile>.workflow.json`). One process writes at a time; file persistence is not a production database.
+- Same message ID with same normalized typed payload returns the original receipt without another operation; same ID with a different payload returns 409. A new ID does not allow a second payment/final deduction.
+- A discrepancy blocks certificate retrieval/deduction until corrected. Old revision cannot be approved. Correction publishes a snapshot of the currently edited mock shipment and retains message history.
+- Gateway records HTTP result with correlation ID. Receipt persistence is on the mock; gateway does not have a durable delivery queue/retry scheduler. Clients can retry the same message ID.
+- `/admin/reset` restores synthetic shipments and clears workflow state; only in local test system. Two JSON files are not a distributed transaction.
+
+## 6. Errors and response conventions
+
+| HTTP | Example |
+|---|---|
+| 400 | INVALID_ACI_FORMAT, MESSAGE_ID_REQUIRED, malformed JSON |
+| 401 | missing or wrong test API key |
+| 403 | MOCK_MODE_REQUIRED (no LIVE use) |
+| 404 | ACI_NOT_FOUND, CERTIFICATE_NOT_PUBLISHED |
+| 409 | PAYMENT_APPROVAL_REQUIRED, MESSAGE_ID_CONFLICT, CORRECTION_REQUIRED, REFERENCE_MISMATCH, DEDUCTION_ALREADY_APPROVED |
+| 422 | INVALID_PAYMENT_APPROVAL, INVALID_DISCREPANCY, INVALID_DEDUCTION_APPROVAL, INVALID_CERTIFICATE |
+| 502 | MOCK_UPSTREAM_401, EXTERNAL_SOURCE_UNAVAILABLE, INVALID_MOCK_RESPONSE |
+| 504 | EXTERNAL_SOURCE_TIMEOUT |
+
+Application errors are JSON `{"success":false,"error":"CODE"}`; accepted posts return the receipt above. Framework malformed body/auth errors may have a different/empty body. Gateway's upstream 401/403 becomes 502.
+
+## 7. Manual business UAT
+
+Use ACI `4158478851991234001`. Reset only if you intend to discard local test changes.
+1. Gateway lookup: obtain shipment/invoice data. Check workflow state.
+2. Gateway tab **التكامل في الاتجاهين**: select payment approval, generate synthetic JSON, review, send. On Mock UI select ACI and read workflow; PAYMENT_APPROVED.
+3. In Mock UI set shipment status READY_FOR_DEDUCTION. Fill certificate number SIM-CERT-001, revision 1, preliminary number, date46 and interested party; publish.
+4. In Gateway workflow tab choose receive certificate; revision 1 and snapshot.
+5. Send discrepancy for revision 1 from Gateway. Mock workflow shows correction required. Attempted deduction is rejected.
+6. Edit source shipment in mock JSON import, publish revision 2 with correction note. Gateway pulls corrected certificate. Old revision deduction is rejected.
+7. Generate synthetic deduction approval referencing revision 2 and the approved permit; send. Mock shows accepted reported result. No actual balance update or posting occurs.
+8. Re-submit identical message: same receipt. Change payload but retain message ID: rejected. Check logs.
+9. Automated test: `python3 tests/bidirectional_workflow.py` while both services run with environment keys; test requires clean mock workflow state for ACI.
+
+## 8. Production handover decisions
+
+Confirm approved source schema, credentials, secure transport, event/poll strategy, API consumers, data ownership, legal entity/quota and certificate IDs, revision semantics, reconciliation, retries/outbox, retention, authorization separation, business tax/rationing formulas, UAT and actual X++ integration. Do not treat the mock API as official or a posted transaction.
