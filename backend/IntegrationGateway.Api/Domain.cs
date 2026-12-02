@@ -87,6 +87,9 @@ public static class ShipmentRules
         if (!IsValidAci(s.Acid)) issues.Add("acid: expected exactly 19 digits as text");
         if (string.IsNullOrWhiteSpace(s.ImporterName)) issues.Add("importerName is required");
         if (string.IsNullOrWhiteSpace(s.CommercialRegister)) issues.Add("commercialRegister is required");
+        if (s.TaxRegistrationNumber is null || (s.TaxRegistrationNumber.Length != 0 &&
+            !Regex.IsMatch(s.TaxRegistrationNumber, @"\A[0-9]{9}\z")))
+            issues.Add("taxRegistrationNumber: expected 9 ASCII digits as text or empty for legacy records");
         if (string.IsNullOrWhiteSpace(s.BillNumber)) issues.Add("billNumber is required");
         if (s.InvoiceValue < 0) issues.Add("invoiceValue must be non-negative");
         if (!AllowedStatuses.Contains(s.Status)) issues.Add("invalid declaration status");
