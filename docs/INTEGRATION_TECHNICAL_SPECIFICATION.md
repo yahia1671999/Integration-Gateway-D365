@@ -112,7 +112,7 @@ Amounts must be nonnegative; D365 owns all arithmetic, available-balance validat
 | status | string | ACCEPTED: mock accepted event, not financial posting |
 
 ### Additional shipment fields
-`taxRegistrationNumber`, `consignee`, `shipmentType` (string, optional), and `items[].itemCategory` (string, optional). The previous Excel UI does not automatically import/export these new fields; use mock JSON import. Official NAFEZA field names, category/HS lookup values and D365 table mappings TBD.
+`taxRegistrationNumber` (importer TRN, 9 ASCII digits as string or empty for legacy), `consignee`, `shipmentType` (string, optional), and `items[].itemCategory` (string, optional). Excel Shipments now imports/exports `taxRegistrationNumber` as text; for other optional fields use mock JSON import. Official NAFEZA field names, category/HS lookup values and D365 table mappings TBD.
 
 ## 5. State model and idempotency
 
@@ -172,3 +172,6 @@ In the portal **إعدادات الربط**, enter the Gateway test API key (NOT
 
 Restart Gateway and Portal after pulling this release; the mock models also changed so restart that process too. Browser regression `tests/portal_connection.py` verifies wrong and correct key, edited-key invalidation, malformed ACI, pasted Arabic-Indic ACI and ordinary ACI against actual services via the Next.js proxy. It requires Python Playwright + Chromium and running services.
 
+
+### Importer TRN mapping (addendum)
+NAFEZA mock shipment `taxRegistrationNumber` -> Gateway `Shipment.TaxRegistrationNumber` -> canonical lookup/declaration `taxRegistrationNumber` -> D365 proposed `request.shipment.taxRegistrationNumber` or X++ test JSON `_shipmentJson` field. Certificate snapshots carry the value at publication, not a mutable reference. The TRN identifies the importer, not the shipment; repeat values across its shipments are valid. Do not overwrite a previously published certificate or derive a TRN from CR, quota or ACI. The actual NAFEZA and D365 master data field/table and production matching/mandatory rules must be signed off. Format validation is not verification against ETA. The three synthetic fixture identifiers receive a non-destructive backfill if their original identity exactly matches and TRN is blank; other existing records require actual source input. No financial posting changes.
