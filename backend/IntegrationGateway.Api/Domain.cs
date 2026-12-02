@@ -68,6 +68,7 @@ public sealed class DeclarationItem
 public sealed record ImportRequest(List<Shipment> Shipments);
 public sealed record ChangeStatusRequest(string Acid, string Status);
 public sealed record D365SyncRequest(string Acid, string LegalEntity, string Operation);
+public sealed record D365MockShipmentRequest(string Acid);
 public sealed record AuditEntry(
     Guid Id, DateTimeOffset OccurredAt, string Acid,
     string Action, string Result, string CorrelationId, string Details);

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+  <Name>LocalNafezaShipmentService</Name>
+  <SourceCode>
+    <Declaration><![CDATA[
+public final class LocalNafezaShipmentService
+{
+}
+]]></Declaration>
+    <Methods>
+      <Method>
+        <Name>validateShipment</Name>
+        <Source><![CDATA[
+    public str validateShipment(str _acid, str _shipmentJson)
+    {
+        if (strLen(_acid) != 19 || strKeep(_acid, '0123456789') != _acid)
+        {
+            throw error('ACI must be exactly 19 ASCII digits.');
+        }
+
+        Newtonsoft.Json.Linq.JObject shipment = Newtonsoft.Json.Linq.JObject::Parse(_shipmentJson);
+        Newtonsoft.Json.Linq.JToken acid = shipment.SelectToken('acid');
+        if (!acid || acid.get_Type() != Newtonsoft.Json.Linq.JTokenType::String || acid.ToString() != _acid)
+        {
+            throw error('The shipment ACI does not match the request.');
+        }
+
+        return _acid;
+    }
+]]></Source>
+      </Method>
+    </Methods>
+  </SourceCode>
+</AxClass>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxService xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+  <Name>LocalNafezaShipmentService</Name>
+  <Class>LocalNafezaShipmentService</Class>
+  <ExternalName>LocalNafezaShipmentService</ExternalName>
+  <Namespace>urn:local-nafeza-gateway</Namespace>
+  <ServiceOperations>
+    <AxServiceOperation>
+      <Name>validateShipment</Name>
+      <EnableIdempotence>Yes</EnableIdempotence>
+      <Method>validateShipment</Method>
+    </AxServiceOperation>
+  </ServiceOperations>
+</AxService>

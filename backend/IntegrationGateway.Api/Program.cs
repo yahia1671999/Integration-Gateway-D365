@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using IntegrationGateway.Api;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Npgsql;
@@ -95,6 +96,7 @@ if (mode == "LIVE" &&
     throw new InvalidOperationException("LIVE requires complete HTTPS connector configuration and approved contracts");
 await app.Services.GetRequiredService<IShipmentStore>().InitializeAsync(app.Lifetime.ApplicationStopping);
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
+app.MapGet("/", () => Results.Redirect("/api/v1/health")).ExcludeFromDescription();
 
 var api = app.MapGroup("/api/v1");
 api.MapGet("/health", (IConfiguration c) => Results.Ok(new
@@ -116,19 +118,20 @@ endpoints.MapMockWorkflow(mode);
 
 // Read-only diagnostic: prove the caller key and the actual external lookup path.
 endpoints.MapGet("/integration/connection-test", async Task<IResult> (
-    string? acid, IConfiguration c, HttpContext http, NafezaConnector nafeza, CancellationToken ct) =>
+    string? acid, IConfiguration c, HttpContext http, NafezaConnector nafeza, D365Connector d365, CancellationToken ct) =>
 {
     http.Response.Headers["Cache-Control"] = "no-store";
     if (mode != "MOCK") return Results.Json(new { success=false, error="MOCK_MODE_REQUIRED" },statusCode:403);
     if (RequireDemoKey(http,c) is { } denied) return denied;
-    var correlationId = http.Items["CorrelationId"]?.ToString();
+    var correlationId = http.Items["CorrelationId"]?.ToString() ?? http.TraceIdentifier;
     if (!ShipmentRules.IsValidAci(acid))
         return Results.BadRequest(new { success=false, gatewayAuthenticated=true, error="INVALID_ACID_FORMAT", correlationId });
     try
     {
         var shipment = await nafeza.LookupAsync(acid!,ct);
+        var dynamics = await d365.TestConnectionAsync(correlationId, ct);
         return Results.Ok(new { success=true, gatewayAuthenticated=true, mockLookupVerified=true,
-            mode, acid=shipment.Acid, source="THIRD_PARTY_MOCK", correlationId, checkedAt=DateTimeOffset.UtcNow });
+            mode, acid=shipment.Acid, source="THIRD_PARTY_MOCK", d365=dynamics, correlationId, checkedAt=DateTimeOffset.UtcNow });
     }
     catch (ConnectorContractException ex)
     {
@@ -269,6 +272,34 @@ endpoints.MapPost("/integration/d365/preview", async Task<IResult> (
         request = new { acid = shipment.Acid, legalEntity = request.LegalEntity,
             operation = request.Operation, shipment, correlationId }
     });
+});
+
+endpoints.MapPost("/integration/d365/mock-shipment", async Task<IResult> (
+    D365MockShipmentRequest request, NafezaConnector nafeza, D365Connector d365, IShipmentStore db,
+    IConfiguration config, HttpContext http, CancellationToken ct) =>
+{
+    if (mode != "MOCK") return Results.Json(new { error = "MOCK_MODE_REQUIRED" }, statusCode: 403);
+    if (RequireDemoKey(http, config) is { } denied) return denied;
+    if (!ShipmentRules.IsValidAci(request.Acid)) return Results.BadRequest(new { error = "INVALID_ACI_FORMAT" });
+    var correlationId = http.Items["CorrelationId"]?.ToString() ?? http.TraceIdentifier;
+    try
+    {
+        var shipment = await nafeza.LookupAsync(request.Acid, ct);
+        await d365.ValidateMockShipmentAsync(shipment, correlationId, ct);
+        await Audit(db, http, shipment.Acid, "D365_MOCK_SHIPMENT", "ACCEPTED", "Dynamics verified shipment ACI", ct);
+        return Results.Ok(new { success = true, acid = shipment.Acid, dynamicsValidated = true, deductionPerformed = false, correlationId });
+    }
+    catch (ConnectorContractException e)
+    {
+        var status = e.Message switch { "NAFEZA_ACI_NOT_FOUND" => 404, "D365_MOCK_SHIPMENT_NOT_CONFIGURED" => 503, _ => 502 };
+        return Results.Json(new { error = e.Message, correlationId }, statusCode: status);
+    }
+    catch (JsonException) { return Results.Json(new { error = "D365_MOCK_SHIPMENT_RECEIPT_INVALID", correlationId }, statusCode: 502); }
+    catch (HttpRequestException) { return Results.Json(new { error = "EXTERNAL_SOURCE_UNAVAILABLE", correlationId }, statusCode: 502); }
+    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+    {
+        return Results.Json(new { error = "EXTERNAL_SOURCE_TIMEOUT", correlationId }, statusCode: 504);
+    }
 });
 
 var syncEndpoint = endpoints.MapPost("/integration/d365/sync", async Task<IResult> (

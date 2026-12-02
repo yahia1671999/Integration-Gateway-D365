@@ -4,8 +4,15 @@ import * as XLSX from "xlsx";
 type Item={lineNumber:number;description:string;hsCode:string;invoiceValue:number;currency:string;exchangeRate:number;finalValue:number;originCountry:string};
 type Sh={acid:string;importerName:string;commercialRegister:string;manifestNumber:string;billNumber:string;loadingCountry:string;loadingPort:string;dischargePort:string;shippingDate:string;dischargeDate:string;containers:{number:string;description:string}[];invoiceNumber:string;invoiceValue:number;currency:string;declarationNumber:string;area:string;declarant:string;status:string;items:Item[];quotaCode?:string;declarationDate?:string;deliveryOrder?:string;commodity?:string;workstation?:string;customsFee?:number;declaredValue?:number};
 type Event={time:string;acid:string;action:string;status:string};
-type ConnectionCheck={state:"idle"|"checking"|"passed"|"failed";gateway:boolean;mock:boolean;detail:string;correlation?:string;checkedAt?:string};
+type D365Check={status:"verified"|"failed"|"not_configured";error?:string};
+type ConnectionCheck={state:"idle"|"checking"|"passed"|"failed";gateway:boolean;mock:boolean;detail:string;d365?:D365Check;correlation?:string;checkedAt?:string};
 const initialConnection:ConnectionCheck={state:"idle",gateway:false,mock:false,detail:"لم يتم التحقق من المفتاح بعد"};
+function dynamicsStatus(result?:D365Check):string {
+ if(result?.status==="verified")return "تم التحقق من اتصال Dynamics";
+ if(result?.status==="failed")return "فشل اختبار Dynamics";
+ if(result?.status==="not_configured")return "اختبار Dynamics غير مهيأ";
+ return "لم يُختبر بعد";
+}
 function normalizeAci(value:string):string {
  return value.replace(/[\s\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g,"")
   .replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660))
@@ -34,6 +41,7 @@ const fileList=[["Shipments","الشحنات والبوليصة والمستور
 export default function Home(){
  const [connection,setConnection]=useState<ConnectionCheck>(initialConnection);
  const [lookupBusy,setLookupBusy]=useState(false);
+ const [d365SendBusy,setD365SendBusy]=useState(false);
  const [tab,setTab]=useState("dashboard"),[ships,setShips]=useState<Sh[]>([]),
  [logs,setLogs]=useState<Event[]>([]),[acid,setAcid]=useState("4158478851991234001"),
  [selected,setSelected]=useState("4158478851991234001"),[msg,setMsg]=useState(""),
@@ -68,15 +76,17 @@ export default function Home(){
    const secret=apiKey.trim();
    if(!secret){setConnection({...initialConnection,state:"failed",detail:"أدخل مفتاح Gateway أولًا"});return;}
    if(!validAci(probe)){setConnection({...initialConnection,state:"failed",detail:"أدخل رقم ACI تجريبيًا صالحًا (19 رقمًا)"});return;}
-   setApiKey(secret);setAcid(probe);setConnection({...initialConnection,state:"checking",detail:"جاري التحقق من Gateway ومصدر نافذة..."});
+   setApiKey(secret);setAcid(probe);setConnection({...initialConnection,state:"checking",detail:"جاري اختبار Gateway ومصدر نافذة وDynamics..."});
    try{
      const r=await fetch("/api/v1/integration/connection-test?acid="+encodeURIComponent(probe),
        {headers:{"X-Gateway-Api-Key":secret},cache:"no-store"});
      const d=await r.json().catch(()=>({}));
      if(r.ok&&d.gatewayAuthenticated===true){setBackendOnline(true);setBackendMode(d.mode||"MOCK");}
      const verified=r.ok&&d.success===true&&d.gatewayAuthenticated===true&&d.mockLookupVerified===true&&d.acid===probe;
-     setConnection({state:verified?"passed":"failed",gateway:d.gatewayAuthenticated===true,mock:verified,
-       detail:verified?"تم التحقق من المفتاح واستدعاء الشحنة فعليًا من نافذة عبر Gateway":
+     const dynamics:D365Check|undefined=d.d365;
+     setConnection({state:verified&&dynamics?.status!=="failed"?"passed":"failed",gateway:d.gatewayAuthenticated===true,mock:verified,d365:dynamics,
+       detail:verified?(dynamics?.status==="verified"?"نجح التحقق من Gateway وMock NAFEZA وDynamics 365":
+         dynamics?.status==="failed"?"نجح اختبار Gateway ومحاكي نافذة وتعذر الاتصال بـDynamics":"تم التحقق من Gateway واستدعاء الشحنة من محاكي نافذة"):
         integrationError(d.error||(r.status===401?"":r.status===404?"مسار اختبار الاتصال غير متاح؛ حدّث Backend وأعد تشغيله":"استجابة اختبار غير متوقعة"),r.status),
        correlation:d.correlationId||r.headers.get("X-Correlation-ID")||undefined,checkedAt:d.checkedAt});
    }catch{setConnection({...initialConnection,state:"failed",detail:"تعذر الوصول إلى Gateway عبر البورتال؛ تحقق من Port 5080 و DOTNET_BACKEND_URL"});}
@@ -146,6 +156,22 @@ export default function Home(){
      setMsg("معاينة JSON فقط — لم يتم إرسال أي بيانات إلى Dynamics");
    } catch {setMsg("لم يتم الاتصال بخدمة .NET للمعاينة")}
  }
+ async function validateMockShipmentInDynamics(){
+   const shipmentAci=normalizeAci(acid);
+   if(!validAci(shipmentAci)){setMsg("أدخل رقم ACI تجريبيًا صالحًا");return;}
+   if(!apiKey.trim()){setMsg("أدخل مفتاح Gateway API في إعدادات الربط");return;}
+   setD365SendBusy(true);setD365Preview("");
+   try {
+     const response=await fetch("/api/v1/integration/d365/mock-shipment",{
+       method:"POST",headers:{"Content-Type":"application/json","X-Gateway-Api-Key":apiKey.trim()},
+       body:JSON.stringify({acid:shipmentAci})
+     });
+     const result=await response.json();
+     setD365Preview(JSON.stringify(result,null,2));
+     setMsg(response.ok&&result.dynamicsValidated===true?"Dynamics استلم الشحنة التجريبية وأكد رقم ACI":"تعذر التحقق من الشحنة في Dynamics: "+(result.error||response.status));
+   } catch {setMsg("تعذر الوصول إلى Gateway لاختبار إرسال الشحنة");}
+   finally {setD365SendBusy(false);}
+ }
  async function importData(){
    if(!preview.length)return;
    if(backendMode!=="SIMULATION"){setMsg("استيراد Excel إلى Gateway متاح فقط في Simulation؛ في Mock استخدم إدارة مصدر البيانات الخارجي.");return}
@@ -201,7 +227,7 @@ export default function Home(){
  const field=(k:string,v:unknown)=><div className="detail" key={k}><span>{k}</span><b>{String(v||"—")}</b></div>;
  const table=(list:Sh[])=><div className="table-wrap"><table><thead><tr><th>ACID</th><th>اسم المستورد</th><th>السجل التجاري</th><th>البوليصة</th><th>الفاتورة</th><th>الحالة</th><th>تفاصيل</th></tr></thead><tbody>{list.map(s=><tr key={s.acid}><td>{s.acid}</td><td>{s.importerName}</td><td>{s.commercialRegister}</td><td>{s.billNumber}</td><td>{s.invoiceValue} {s.currency}</td><td>{statusPill(s.status)}</td><td><button className="link" onClick={()=>{setSelected(s.acid);setTab("shipments");log(s.acid,"SHIPMENT_VIEW")}}>عرض ←</button></td></tr>)}</tbody></table></div>;
  return <div className="shell"><aside><h2>NAFEZA</h2><small>INTEGRATION GATEWAY</small><nav>{columns.map(([id,label])=><button key={id} className={tab===id?"active":""} onClick={()=>{setTab(id);setMsg("")}}>{label}</button>)}</nav><div style={{marginTop:50,fontSize:12}}>● .NET API Integration Mode</div></aside><main><header><span>الجهاز التنفيذي للمنطقة الحرة / Integration Gateway</span><strong>{backendMode==="MOCK"?"THIRD-PARTY MOCK":backendMode}</strong></header><div className="body"><div className="heading"><div><h1>{columns.find(x=>x[0]===tab)?.[1]}</h1><p>منصة ربط نافذة مع Dynamics 365 Finance & Operations</p></div><span className="badge">بيئة اختبار – بدون ربط حي</span></div>{msg&&<div className="notice">{msg}</div>}
- {tab==="dashboard"&&<><div className="stats"><div className="stat"><span>إجمالي الشحنات</span><b>{ships.length}</b></div><div className="stat"><span>جاهز للتخصيم</span><b>{ready}</b></div><div className="stat"><span>غير جاهز</span><b>{ships.length-ready}</b></div><div className="stat"><span>عمليات التكامل</span><b>{logs.length}</b></div></div><div className="columns"><div className="card"><h3>استعلام سريع برقم ACID</h3><p className="muted">استعلام ACI من  {backendMode==="MOCK"?"خدمة Mock NAFEZA الخارجية":"بيانات المحاكاة"} — رقم مكون من 19 خانة</p><div className="search"><input aria-label="ACI ID" dir="ltr" inputMode="numeric" value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()} placeholder="ACID"/><button className="primary" disabled={lookupBusy} onClick={lookup}>{lookupBusy?"جاري الاستعلام...":"استعلام ACI"}</button></div></div><div className="card"><h3>حالة قنوات الاتصال</h3><div className="statusrow"><span>ASP.NET Core Backend</span>{backendOnline?"متصل":"غير متصل"}</div><div className="statusrow"><span>NAFEZA Mock (آخر اختبار)</span>{connection.mock?"Verified":"Not verified"}</div><div className="statusrow"><span>NAFEZA Live API</span>غير متصل</div><div className="statusrow"><span>Dynamics 365 F&O</span>غير متصل</div></div></div><div className="card"><h3>الشحنات المتاحة</h3>{table(ships)}</div></>}
+ {tab==="dashboard"&&<><div className="stats"><div className="stat"><span>إجمالي الشحنات</span><b>{ships.length}</b></div><div className="stat"><span>جاهز للتخصيم</span><b>{ready}</b></div><div className="stat"><span>غير جاهز</span><b>{ships.length-ready}</b></div><div className="stat"><span>عمليات التكامل</span><b>{logs.length}</b></div></div><div className="columns"><div className="card"><h3>استعلام سريع برقم ACID</h3><p className="muted">استعلام ACI من  {backendMode==="MOCK"?"خدمة Mock NAFEZA الخارجية":"بيانات المحاكاة"} — رقم مكون من 19 خانة</p><div className="search"><input aria-label="ACI ID" dir="ltr" inputMode="numeric" value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()} placeholder="ACID"/><button className="primary" disabled={lookupBusy} onClick={lookup}>{lookupBusy?"جاري الاستعلام...":"استعلام ACI"}</button></div></div><div className="card"><h3>حالة قنوات الاتصال</h3><div className="statusrow"><span>ASP.NET Core Backend</span>{backendOnline?"متصل":"غير متصل"}</div><div className="statusrow"><span>NAFEZA Mock (آخر اختبار)</span>{connection.mock?"Verified":"Not verified"}</div><div className="statusrow"><span>NAFEZA Live API</span>غير متصل</div><div className="statusrow"><span>Dynamics 365 F&O</span>{dynamicsStatus(connection.d365)}</div></div></div><div className="card"><h3>الشحنات المتاحة</h3>{table(ships)}</div></>}
  {tab==="shipments"&&<><div className="card"><h3>الاستعلام عن رقم ACI / ACID</h3><div className="search"><input aria-label="ACI ID" dir="ltr" inputMode="numeric" value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()}/><button className="primary" disabled={lookupBusy} onClick={lookup}>{lookupBusy?"جاري الاستعلام...":"استعلام ACI"}</button></div></div><div className="card"><h3>الشحنات</h3>{table(ships)}</div>{current?<div className="card"><h3>تفاصيل الشحنة {current.acid}</h3>{statusPill(current.status)}<div className="details">{[["المستورد",current.importerName],["السجل التجاري",current.commercialRegister],["المانيفستو",current.manifestNumber],["البوليصة",current.billNumber],["دولة الشحن",current.loadingCountry],["ميناء الشحن",current.loadingPort],["ميناء التفريغ",current.dischargePort],["تاريخ الشحن",current.shippingDate],["تاريخ التفريغ",current.dischargeDate],["الفاتورة",current.invoiceNumber],["القيمة",current.invoiceValue+" "+current.currency],["رقم الإقرار",current.declarationNumber],["كود الحصة",current.quotaCode],["إذن التسليم",current.deliveryOrder],["المشمول",current.commodity],["تاريخ الإقرار",current.declarationDate],["محطة العمل",current.workstation],["رسوم الخدمات (تجريبية)",current.customsFee],["القيمة المقر عنها (تجريبية)",current.declaredValue],["كود العملة من المصدر (غير مفسّر)",current.currency]].map(([k,v])=>field(String(k),v))}</div><h3>الحاويات</h3><div className="table-wrap"><table><thead><tr><th>رقم الحاوية</th><th>الوصف</th></tr></thead><tbody>{current.containers.map((c,i)=><tr key={i}><td>{c.number}</td><td>{c.description}</td></tr>)}</tbody></table></div><h3 style={{marginTop:25}}>أصناف الشهادة الجمركية</h3><div className="table-wrap"><table><thead><tr><th>الصنف</th><th>البند</th><th>القيمة</th><th>العملة</th><th>التحويل</th><th>القيمة النهائية</th><th>المنشأ</th></tr></thead><tbody>{current.items.map(i=><tr key={i.lineNumber}><td>{i.description}</td><td>{i.hsCode}</td><td>{i.invoiceValue}</td><td>{i.currency}</td><td>{i.exchangeRate}</td><td>{i.finalValue}</td><td>{i.originCountry}</td></tr>)}</tbody></table></div></div>:<div className="card">لا توجد شحنة بالرقم المحدد</div>}</>}
  {tab==="excel"&&<div className="columns"><div className="card"><h3>رفع Excel لمحاكاة نافذة</h3><label className="upload">اضغط لاختيار ملف Excel<br/><br/><small>XLSX / XLS</small><input hidden type="file" accept=".xlsx,.xls" onChange={e=>e.target.files?.[0]&&upload(e.target.files[0])}/></label><button className="outline" onClick={tmpl}>تنزيل نموذج Excel</button>{preview.length>0&&<><p>معاينة {preview.length} شحنة</p>{table(preview)}<button className="primary" onClick={importData}>اعتماد الاستيراد إلى المحاكي</button></>}</div><div className="card"><h3>أوراق ملف Excel</h3>{fileList.map(([a,b])=><div className="statusrow" key={a}><b>{a}</b><span className="muted">{b}</span></div>)}<p className="muted">ملفات Excel تُقرأ في المتصفح ثم تُرسل إلى .NET API عند الضغط على اعتماد الاستيراد. لا يوجد اتصال حي بنافذة أو Dynamics.</p></div></div>}
  {tab==="status"&&<div className="columns"><div className="card"><h3>محاكاة تحديث حالة الإقرار</h3><p>اختر الشحنة</p><select value={selected} onChange={e=>setSelected(e.target.value)}>{ships.map(s=><option value={s.acid} key={s.acid}>{s.acid} — {s.importerName}</option>)}</select><p>الحالة الحالية: {current?statusPill(current.status):"غير موجود"}</p><div className="actions"><button className="outline" onClick={()=>status("UNDER_REVIEW")}>تحت المراجعة</button><button className="outline" onClick={()=>status("NOT_READY")}>غير جاهز</button><button className="primary" onClick={()=>status("READY_FOR_DEDUCTION")}>جاهز للتخصيم</button></div></div><div className="card"><h3>التحقق من شروط الجاهزية</h3><div className="statusrow">ACID <span>{current?.acid?"✓":"✕"}</span></div><div className="statusrow">رقم الإقرار <span>{current?.declarationNumber?"✓":"✕"}</span></div><div className="statusrow">أصناف الشهادة <span>{current?.items.length?"✓":"✕"}</span></div><div className="statusrow">حالة الجاهزية <span>{current?.status==="READY_FOR_DEDUCTION"?"✓":"✕"}</span></div><p className="muted">إتاحة التخصيم لا تعني تنفيذ خصم فعلي؛ يجب أن ينفذ Dynamics التخصيم وفق قواعده.</p></div></div>}
@@ -228,14 +254,17 @@ export default function Home(){
  <strong>{connection.detail}</strong>
  <div className="statusrow">Gateway API Key <b>{connection.gateway?"Verified":"Not verified"}</b></div>
  <div className="statusrow">NAFEZA Mock lookup <b>{connection.mock?"Verified":"Not verified"}</b></div>
+ <div className="statusrow">Dynamics 365 <b>{dynamicsStatus(connection.d365)}</b></div>
+ {connection.d365?.error&&<p dir="ltr">{connection.d365.error}</p>}
  {connection.checkedAt&&<p>آخر تحقق: {new Date(connection.checkedAt).toLocaleString("ar-EG")}</p>}
  {connection.correlation&&<small dir="ltr">Correlation ID: {connection.correlation}</small>}
- </div><p className="muted">المفتاح محفوظ في ذاكرة الصفحة فقط؛ عند تحديث الصفحة أعد إدخاله. الاختبار لا يغير حالة الشحنة ولا ينفذ سدادًا أو تخصيمًا.</p><div className="statusrow">مصدر بيانات نافذة <b>{backendMode==="MOCK"?"Third-Party Mock API (Port 5090)":"Not Connected"}</b></div><div className="statusrow">Dynamics 365 <b>Not Configured</b></div><div className="statusrow">Backend Mode <b>{backendMode}</b></div></div><div className="card"><h3>API Endpoints</h3><div className="endpoint">GET /api/v1/health</div><div className="endpoint">GET /api/v1/integration/connection-test?acid=...</div><div className="endpoint">GET /api/v1/shipments/4158478851991234001</div><div className="endpoint">POST /api/v1/simulator/import</div><div className="endpoint">POST /api/v1/simulator/status</div><div className="endpoint">POST /api/v1/integration/d365/preview</div>{backendMode==="MOCK"&&<div style={{marginTop:20}}>
- <h3>معاينة رسالة Dynamics (بدون إرسال)</h3>
- <p className="muted">بعد الاستعلام عن ACI، يعرض Backend شكل JSON المقترح لـX++ دون تنفيذ تكامل حقيقي أو تخصيم.</p>
+ </div><p className="muted">المفتاح محفوظ في ذاكرة الصفحة فقط؛ عند تحديث الصفحة أعد إدخاله. الاختبار لا يغير حالة الشحنة ولا ينفذ سدادًا أو تخصيمًا.</p><div className="statusrow">مصدر بيانات نافذة <b>{backendMode==="MOCK"?"Third-Party Mock API (Port 5090)":"Not Connected"}</b></div><div className="statusrow">Backend Mode <b>{backendMode}</b></div></div><div className="card"><h3>API Endpoints</h3><div className="endpoint">GET /api/v1/health</div><div className="endpoint">GET /api/v1/integration/connection-test?acid=...</div><div className="endpoint">GET /api/v1/shipments/4158478851991234001</div><div className="endpoint">POST /api/v1/simulator/import</div><div className="endpoint">POST /api/v1/simulator/status</div><div className="endpoint">POST /api/v1/integration/d365/preview</div>{backendMode==="MOCK"&&<div style={{marginTop:20}}>
+ <h3>تكامل الشحنات التجريبية مع Dynamics</h3>
+ <p className="muted">أرسل الشحنة التجريبية برقم ACI الحالي للتحقق منها في Dynamics المحلي، أو اعرض شكل رسالة JSON.</p>
  <label htmlFor="mock-legal-entity">Legal Entity</label>
  <input id="mock-legal-entity" value={legalEntity} onChange={e=>setLegalEntity(e.target.value)} maxLength={8} style={{width:"100%",padding:10,marginBottom:10,border:"1px solid #d7e3ec",borderRadius:7}}/>
  <button className="primary" onClick={previewD365}>معاينة D365 JSON</button>
+ <button className="outline" disabled={d365SendBusy} onClick={validateMockShipmentInDynamics}>{d365SendBusy?"جاري التحقق في Dynamics...":"إرسال شحنة تجريبية إلى Dynamics"}</button>
  {d365Preview&&<pre style={{whiteSpace:"pre-wrap",wordBreak:"break-all",maxHeight:350,overflowY:"auto",direction:"ltr",textAlign:"left",padding:12,background:"#f4f7fb",fontSize:11}}>{d365Preview}</pre>}
  </div>}{backendMode==="MOCK"&&<p className="muted">افتح محاكي نافذة المستقل محليًا: http://localhost:5090. غيّر الحالة هناك ثم أعد استعلام ACI هنا.</p>}<p className="muted">تُنفذ الخدمات من ASP.NET Core؛ الربط الحقيقي يتطلب API Contract ومصادقة معتمدة من الجهتين.</p></div></div>}<div className="foot">NAFEZA Integration Gateway | Paradise AI Solutions | Preview MVP v0.2.1 • Connection Diagnostics • No Live Data</div></div></main></div>
 }

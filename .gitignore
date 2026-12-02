@@ -18,3 +18,4 @@ obj/
 # Independent mock local data; do not commit any imported shipments
 third-party/**/MockData/
 third-party/**/App_Data/
+backend/IntegrationGateway.Api/appsettings.Development.json

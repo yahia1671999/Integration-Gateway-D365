@@ -5,6 +5,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "IntegrationGateway.Api", "IntegrationGateway.Api\IntegrationGateway.Api.csproj", "{D634647C-C1B1-4F51-8B1B-CD910442E70E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MockNafeza.Api", "..\third-party\MockNafeza.Api\MockNafeza.Api.csproj", "{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -27,6 +29,18 @@ Global
 		{D634647C-C1B1-4F51-8B1B-CD910442E70E}.Release|x64.Build.0 = Release|Any CPU
 		{D634647C-C1B1-4F51-8B1B-CD910442E70E}.Release|x86.ActiveCfg = Release|Any CPU
 		{D634647C-C1B1-4F51-8B1B-CD910442E70E}.Release|x86.Build.0 = Release|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Debug|x64.Build.0 = Debug|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Debug|x86.Build.0 = Debug|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Release|x64.ActiveCfg = Release|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Release|x64.Build.0 = Release|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Release|x86.ActiveCfg = Release|Any CPU
+		{3D0AE759-97FF-49FB-AFB8-E44D8DE42DEF}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

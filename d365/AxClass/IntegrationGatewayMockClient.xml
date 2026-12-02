@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+  <Name>IntegrationGatewayMockClient</Name>
+  <SourceCode>
+    <Declaration><![CDATA[
+public final class IntegrationGatewayMockClient
+{
+}
+]]></Declaration>
+    <Methods>
+      <Method>
+        <Name>main</Name>
+        <Source><![CDATA[
+    public static void main(Args _args)
+    {
+        str acid = _args ? _args.parm() : '';
+        if (!acid)
+        {
+            acid = '4158478851991234001';
+        }
+
+        IntegrationGatewayMockClient::lookupShipment('http://127.0.0.1:5080', acid);
+        info(strFmt('Integration Gateway returned the mock shipment for ACI %1.', acid));
+    }
+]]></Source>
+      </Method>
+      <Method>
+        <Name>lookupShipment</Name>
+        <Source><![CDATA[
+    public static str lookupShipment(str _gatewayOrigin, str _acid)
+    {
+        IntegrationGatewayMockClient::validateAci(_acid);
+        return IntegrationGatewayMockClient::getJson(_gatewayOrigin, '/api/v1/shipments/' + _acid, '');
+    }
+]]></Source>
+      </Method>
+      <Method>
+        <Name>testConnection</Name>
+        <Source><![CDATA[
+    public static str testConnection(str _gatewayOrigin, str _acid, str _apiKey)
+    {
+        IntegrationGatewayMockClient::validateAci(_acid);
+        if (strLen(_apiKey) < 20)
+        {
+            throw error('A Gateway API key is required for the connection test.');
+        }
+
+        return IntegrationGatewayMockClient::getJson(
+            _gatewayOrigin, '/api/v1/integration/connection-test?acid=' + _acid, _apiKey);
+    }
+]]></Source>
+      </Method>
+      <Method>
+        <Name>validateAci</Name>
+        <Source><![CDATA[
+    private static void validateAci(str _acid)
+    {
+        if (strLen(_acid) != 19 || strKeep(_acid, '0123456789') != _acid)
+        {
+            throw error('ACI must be a string of exactly 19 ASCII digits.');
+        }
+    }
+]]></Source>
+      </Method>
+      <Method>
+        <Name>getJson</Name>
+        <Source><![CDATA[
+    private static str getJson(str _gatewayOrigin, str _path, str _apiKey)
+    {
+        str result;
+
+        try
+        {
+            System.Uri origin = new System.Uri(_gatewayOrigin, System.UriKind::Absolute);
+            if ((origin.get_Scheme() != 'https' && !(origin.get_Scheme() == 'http' && origin.get_IsLoopback()))
+                || origin.get_AbsolutePath() != '/' || origin.get_UserInfo() || origin.get_Query() || origin.get_Fragment())
+            {
+                throw error('Use the HTTPS Gateway origin or a local loopback HTTP origin.');
+            }
+
+            System.Uri endpoint = new System.Uri(origin, _path);
+            System.Net.HttpWebRequest request = System.Net.WebRequest::Create(endpoint) as System.Net.HttpWebRequest;
+            request.set_Method('GET');
+            request.set_Accept('application/json');
+            request.set_AllowAutoRedirect(false);
+            request.set_Timeout(30000);
+            request.set_ReadWriteTimeout(30000);
+
+            System.Net.WebHeaderCollection headers = request.get_Headers();
+            headers.Add('X-Correlation-ID', 'd365-' + strKeep(guid2Str(newGuid()), '0123456789abcdefABCDEF'));
+            if (_apiKey)
+            {
+                headers.Add('X-Gateway-Api-Key', _apiKey);
+            }
+
+            using (System.Net.HttpWebResponse response = request.GetResponse())
+            {
+                str contentType = response.get_ContentType();
+                if (response.StatusCode != System.Net.HttpStatusCode::OK || strLwr(subStr(contentType, 1, 16)) != 'application/json')
+                {
+                    throw error('The Integration Gateway returned an unexpected HTTP response.');
+                }
+
+                using (System.IO.StreamReader reader = new System.IO.StreamReader(response.GetResponseStream()))
+                {
+                    result = reader.ReadToEnd();
+                }
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            System.Net.WebException failure = CLRInterop::getLastException() as System.Net.WebException;
+            if (failure)
+            {
+                using (System.Net.HttpWebResponse response = failure.get_Response() as System.Net.HttpWebResponse)
+                {
+                    if (response)
+                    {
+                        throw error(strFmt('Integration Gateway request failed with HTTP %1.', enum2int(response.StatusCode)));
+                    }
+                }
+            }
+
+            throw error('Could not complete the Integration Gateway request.');
+        }
+
+        return result;
+    }
+]]></Source>
+      </Method>
+    </Methods>
+  </SourceCode>
+</AxClass>
