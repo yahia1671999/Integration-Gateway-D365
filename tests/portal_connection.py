@@ -1,5 +1,8 @@
 """Browser regression against actual Next.js -> .NET Gateway -> independent Mock."""
 import os
+import tempfile
+import zipfile
+from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
 ACI = "4158478851991234001"
@@ -47,11 +50,26 @@ with sync_playwright() as pw:
     expect(page.get_by_text("تم سحب الشحنة عبر HTTP", exact=False)).to_be_visible()
     expect(page.get_by_text("SIM-BL-M926312972", exact=True).first).to_be_visible()
     expect(field).to_have_value(ACI)
+    expect(page.get_by_text("010000001", exact=True).first).to_be_visible()
+    assert res.value.json()["taxRegistrationNumber"] == "010000001"
 
     # Check the exact unmodified 19-digit case too.
     field.fill(ACI)
     with page.expect_response(lambda r: "/api/v1/shipments/" + ACI in r.url) as res:
         lookup.click()
     assert res.value.status == 200
+    page.get_by_role("button", name="محاكي Excel", exact=True).click()
+    with tempfile.TemporaryDirectory() as directory:
+        file = Path(directory) / "shipments.xlsx"
+        with page.expect_download() as download:
+            page.get_by_role("button", name="تنزيل نموذج Excel").click()
+        download.value.save_as(file)
+        with zipfile.ZipFile(file) as workbook:
+            xml = "".join(workbook.read(p).decode() for p in workbook.namelist()
+                          if p.startswith("xl/") and p.endswith(".xml"))
+            assert "taxRegistrationNumber" in xml and "010000001" in xml
+        page.locator('input[type="file"]').set_input_files(file)
+        expect(page.get_by_text("معاينة 1 شحنة")).to_be_visible()
+        expect(page.get_by_text("010000001", exact=True).first).to_be_visible()
     browser.close()
 print("PASS: browser connection key verification, invalid key rejection, ACI normalization and genuine lookup")
