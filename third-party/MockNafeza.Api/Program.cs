@@ -83,6 +83,17 @@ api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, Mock
     }
 });
 
+api.MapPost("/admin/tax-registration", async Task<IResult> (MockTaxRegistrationChange? change, MockShipmentStore store, CancellationToken ct) =>
+{
+    if (change is null || !MockValidation.IsAci(change.Acid))
+        return Results.BadRequest(new { success=false, error="INVALID_ACI_FORMAT" });
+    if (change.TaxRegistrationNumber is null || !System.Text.RegularExpressions.Regex.IsMatch(change.TaxRegistrationNumber, @"\A[0-9]{9}\z"))
+        return Results.Json(new { success=false, error="INVALID_TAX_REGISTRATION_NUMBER" }, statusCode:422);
+    if (!await store.ChangeTaxRegistrationAsync(change.Acid,change.TaxRegistrationNumber,ct))
+        return Results.NotFound(new { success=false,error="ACI_NOT_FOUND" });
+    return Results.Ok(new { success=true,change.Acid,change.TaxRegistrationNumber });
+});
+
 api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, MockShipmentStore store, CancellationToken ct) =>
 {
     var ships = body?.Shipments;
