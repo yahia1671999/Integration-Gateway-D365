@@ -87,3 +87,5 @@ public static class MockValidation
     }
     public static bool IsStatus(string? status) => status is not null && Statuses.Contains(status);
 }
+
+public sealed record MockTaxRegistrationChange(string Acid, string TaxRegistrationNumber);
