@@ -6,6 +6,9 @@ public sealed class MockShipment
     public string Acid { get; set; } = "";
     public string ImporterName { get; set; } = "";
     public string CommercialRegister { get; set; } = "";
+    public string TaxRegistrationNumber { get; set; } = "";
+    public string Consignee { get; set; } = "";
+    public string ShipmentType { get; set; } = "";
     public string QuotaCode { get; set; } = "";
     public string ManifestNumber { get; set; } = "";
     public string BillNumber { get; set; } = "";
@@ -40,6 +43,7 @@ public sealed class MockDeclarationItem
     public int LineNumber { get; set; }
     public string Description { get; set; } = "";
     public string HsCode { get; set; } = "";
+    public string ItemCategory { get; set; } = "";
     public decimal InvoiceValue { get; set; }
     public string Currency { get; set; } = "";
     public decimal ExchangeRate { get; set; }
@@ -52,7 +56,7 @@ public sealed record MockImportRequest(List<MockShipment> Shipments);
 public static class MockValidation
 {
     private static readonly System.Text.RegularExpressions.Regex Acipattern =
-        new("^[0-9]{19}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"\A[0-9]{19}\z", System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly HashSet<string> Statuses =
         ["NOT_READY", "UNDER_REVIEW", "SHIPMENT_RECEIVED", "READY_FOR_DEDUCTION"];
 

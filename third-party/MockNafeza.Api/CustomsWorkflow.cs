@@ -1,0 +1,188 @@
+using System.Text.Json;
+
+namespace MockNafeza.Api;
+
+// Test-only contract. D365 remains owner of payment, quota, rationing and posting.
+// A successful receipt here means only that the mock accepted a reported event.
+public sealed record PaymentApproval(Guid MessageId, string Acid, string LegalEntity,
+    string ImportPermitNumber, string ImportDeclarationNumber, string PaymentReference,
+    decimal PaidAmount, string Currency, DateTimeOffset ApprovedAt);
+public sealed record DiscrepancyNotice(Guid MessageId, string Acid, string CertificateNumber,
+    int Revision, string Reason, List<string> Fields);
+public sealed record DeductionApproval(Guid MessageId, string Acid, string CertificateNumber,
+    int Revision, string ImportPermitNumber, string TransactionId, string QuotaCode,
+    decimal CustomsAcceptedValue, decimal RationedValue, decimal DeductedAmount,
+    decimal RemainingQuota, string Currency, DateTimeOffset ApprovedAt);
+public sealed record CertificatePublish(Guid MessageId, string Acid, string CertificateNumber,
+    int Revision, string PreliminaryNumber, string Date46, string InterestedParty,
+    string? CorrectionNote);
+public sealed record WorkflowReceipt(Guid MessageId, string Operation, string Acid,
+    string ReceiptId, DateTimeOffset ReceivedAt, string Status);
+public sealed record StoredMessage(Guid MessageId, string Operation, string Acid, string Body,
+    WorkflowReceipt Receipt);
+
+public sealed class CustomsCase
+{
+    public string Acid { get; set; } = "";
+    public PaymentApproval? Payment { get; set; }
+    public CertificatePublish? Certificate { get; set; }
+    public MockShipment? CertificateSnapshot { get; set; }
+    public DiscrepancyNotice? Discrepancy { get; set; }
+    public DeductionApproval? Deduction { get; set; }
+    public List<StoredMessage> Messages { get; set; } = [];
+    public string Stage => Deduction != null ? "DEDUCTION_APPROVED" :
+        Discrepancy != null ? "CORRECTION_REQUIRED" :
+        Certificate != null ? "CERTIFICATE_PUBLISHED" :
+        Payment != null ? "PAYMENT_APPROVED" : "AWAITING_PAYMENT_APPROVAL";
+}
+
+public sealed class WorkflowError(int status, string code) : Exception(code)
+{
+    public int Status { get; } = status;
+}
+
+// Independent, durable single-instance mock state, separate from the shipment seed/cache.
+public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStore shipments)
+{
+    private readonly SemaphoreSlim mutex = new(1,1);
+    private readonly JsonSerializerOptions json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private readonly string path = !string.IsNullOrWhiteSpace(config["Mock:DataFile"])
+        ? Path.GetFullPath(config["Mock:DataFile"]!) + ".workflow.json"
+        : Path.Combine(AppContext.BaseDirectory,"MockData","shipments.json.workflow.json");
+    private Dictionary<string,CustomsCase> cases = new(StringComparer.Ordinal);
+    public async Task Initialize(CancellationToken ct)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (File.Exists(path))
+            cases = JsonSerializer.Deserialize<Dictionary<string,CustomsCase>>(await File.ReadAllTextAsync(path,ct),json)
+                ?? throw new InvalidOperationException("Invalid mock workflow store");
+    }
+    public async Task Reset(CancellationToken ct)
+    {
+        await mutex.WaitAsync(ct);
+        try { await Save(new(StringComparer.Ordinal),ct); } finally { mutex.Release(); }
+    }
+    public async Task<CustomsCase> Get(string acid, CancellationToken ct)
+    {
+        await mutex.WaitAsync(ct);
+        try
+        {
+            await RequireShipment(acid,ct);
+            return cases.TryGetValue(acid,out var c) ? Clone(c) : new CustomsCase { Acid = acid };
+        }
+        finally { mutex.Release(); }
+    }
+    public async Task<WorkflowReceipt> Apply<T>(string acid, Guid id, string operation, T payload,
+        Action<CustomsCase,MockShipment> change,CancellationToken ct)
+    {
+        if (id == Guid.Empty) throw new WorkflowError(400,"MESSAGE_ID_REQUIRED");
+        await mutex.WaitAsync(ct);
+        try
+        {
+            var shipment = await RequireShipment(acid,ct);
+            var body = JsonSerializer.Serialize(payload,json);
+            var prior = cases.Values.SelectMany(c=>c.Messages).FirstOrDefault(m=>m.MessageId==id);
+            if (prior != null)
+            {
+                if (prior.Operation != operation || prior.Acid != acid || prior.Body != body)
+                    throw new WorkflowError(409,"MESSAGE_ID_CONFLICT");
+                return prior.Receipt;
+            }
+            var next = Clone(cases);
+            if (!next.TryGetValue(acid,out var c)) next[acid] = c = new CustomsCase { Acid = acid };
+            change(c,shipment);
+            var receipt = new WorkflowReceipt(id,operation,acid,"MOCK-"+Guid.NewGuid().ToString("N"),DateTimeOffset.UtcNow,"ACCEPTED");
+            c.Messages.Add(new(id,operation,acid,body,receipt));
+            await Save(next,ct);
+            return receipt;
+        }
+        finally { mutex.Release(); }
+    }
+    private async Task<MockShipment> RequireShipment(string acid,CancellationToken ct)
+    {
+        if (!MockValidation.IsAci(acid)) throw new WorkflowError(400,"INVALID_ACI_FORMAT");
+        return await shipments.FindAsync(acid,ct) ?? throw new WorkflowError(404,"ACI_NOT_FOUND");
+    }
+    private T Clone<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value,json),json)!;
+    private async Task Save(Dictionary<string,CustomsCase> next,CancellationToken ct)
+    {
+        var tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(tmp,JsonSerializer.Serialize(next,json),ct);
+            File.Move(tmp,path,true);
+            cases=next;
+        }
+        finally { if(File.Exists(tmp)) File.Delete(tmp); }
+    }
+}
+
+public static class CustomsWorkflowEndpoints
+{
+    private static void Check(bool condition,string code,int status=422)
+    { if(!condition) throw new WorkflowError(status,code); }
+    private static bool Has(string? s,int max=200)=>!string.IsNullOrWhiteSpace(s)&&s.Length<=max;
+    private static bool Currency(string? s)=>s is {Length:3}&&s.All(c=>c is >= 'A' and <= 'Z');
+    private static bool Date(DateTimeOffset t)=>t!=default;
+    private static async Task<IResult> Execute(Func<Task<object>> fn)
+    {
+        try { return Results.Ok(await fn()); }
+        catch(WorkflowError ex) { return Results.Json(new {success=false,error=ex.Message},statusCode:ex.Status); }
+    }
+    public static void MapCustomsWorkflow(this RouteGroupBuilder api)
+    {
+        api.MapGet("/workflow/{acid}", (string acid,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>{var c=await db.Get(acid,ct);return new {success=true,testOnly=true,
+                c.Acid,c.Stage,c.Payment,c.Certificate,c.Discrepancy,c.Deduction,
+                messages=c.Messages.Select(m=>m.Receipt)};}));
+        api.MapGet("/workflow/{acid}/certificate", (string acid,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>{var c=await db.Get(acid,ct);
+                Check(c.Certificate!=null&&c.CertificateSnapshot!=null,"CERTIFICATE_NOT_PUBLISHED",404);
+                Check(c.Discrepancy==null,"CORRECTION_REQUIRED",409);
+                return new {success=true,testOnly=true,certificate=c.Certificate,shipment=c.CertificateSnapshot};}));
+        api.MapPost("/workflow/payment-approval",(PaymentApproval p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"PAYMENT_APPROVAL",p,(c,s)=>{
+                Check(c.Payment==null,"PAYMENT_ALREADY_APPROVED",409);
+                Check(Has(p.LegalEntity,8)&&Has(p.ImportPermitNumber)&&Has(p.ImportDeclarationNumber)&&
+                    Has(p.PaymentReference)&&p.PaidAmount>=0&&Currency(p.Currency)&&Date(p.ApprovedAt),"INVALID_PAYMENT_APPROVAL");
+                c.Payment=p;
+            },ct)));
+        api.MapPost("/admin/workflow/publish-certificate",(CertificatePublish p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"CERTIFICATE_PUBLICATION",p,(c,s)=>{
+                Check(c.Payment!=null,"PAYMENT_APPROVAL_REQUIRED",409);
+                Check(c.Deduction==null,"DEDUCTION_ALREADY_APPROVED",409);
+                Check(Has(p.CertificateNumber)&&Has(p.PreliminaryNumber)&&Has(p.InterestedParty)&&
+                    DateOnly.TryParseExact(p.Date46,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None,out _),"INVALID_CERTIFICATE");
+                Check(s.Status=="READY_FOR_DEDUCTION"&&s.Items is {Count:>0},"SOURCE_CERTIFICATE_NOT_READY",409);
+                if(c.Certificate==null) Check(p.Revision==1,"FIRST_REVISION_MUST_BE_ONE",409);
+                else
+                {
+                    Check(c.Discrepancy!=null,"NO_OPEN_DISCREPANCY",409);
+                    Check(p.CertificateNumber==c.Certificate.CertificateNumber&&p.Revision==c.Certificate.Revision+1&&
+                        Has(p.CorrectionNote,2000),"INVALID_CORRECTION_REVISION",409);
+                }
+                c.Certificate=p;c.CertificateSnapshot=s;c.Discrepancy=null;
+            },ct)));
+        api.MapPost("/workflow/discrepancies",(DiscrepancyNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"DISCREPANCY",p,(c,s)=>{
+                Check(c.Deduction==null,"DEDUCTION_ALREADY_APPROVED",409);
+                Check(c.Certificate!=null&&c.Certificate.CertificateNumber==p.CertificateNumber&&
+                    c.Certificate.Revision==p.Revision,"CERTIFICATE_REVISION_MISMATCH",409);
+                Check(c.Discrepancy==null,"DISCREPANCY_ALREADY_OPEN",409);
+                Check(Has(p.Reason,2000)&&p.Fields is {Count:>0 and <=50}&&p.Fields.All(x=>Has(x)),"INVALID_DISCREPANCY");
+                c.Discrepancy=p;
+            },ct)));
+        api.MapPost("/workflow/deduction-approval",(DeductionApproval p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"DEDUCTION_APPROVAL",p,(c,s)=>{
+                Check(c.Deduction==null,"DEDUCTION_ALREADY_APPROVED",409);
+                Check(c.Payment!=null&&c.Certificate!=null&&c.Discrepancy==null,"CERTIFICATE_NOT_ELIGIBLE",409);
+                Check(c.Certificate!.CertificateNumber==p.CertificateNumber&&c.Certificate.Revision==p.Revision&&
+                    c.Payment!.ImportPermitNumber==p.ImportPermitNumber,"REFERENCE_MISMATCH",409);
+                Check(Has(p.TransactionId)&&Has(p.QuotaCode)&&p.CustomsAcceptedValue>=0&&p.RationedValue>=0&&
+                    p.DeductedAmount>=0&&p.RemainingQuota>=0&&Currency(p.Currency)&&Date(p.ApprovedAt),"INVALID_DEDUCTION_APPROVAL");
+                // Store the result reported by D365 only; no quota balance is calculated or posted here.
+                c.Deduction=p;
+            },ct)));
+    }
+}

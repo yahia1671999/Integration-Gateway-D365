@@ -19,6 +19,9 @@ public sealed class Shipment
     public string Acid { get; set; } = "";
     public string ImporterName { get; set; } = "";
     public string CommercialRegister { get; set; } = "";
+    public string TaxRegistrationNumber { get; set; } = "";
+    public string Consignee { get; set; } = "";
+    public string ShipmentType { get; set; } = "";
     public string QuotaCode { get; set; } = "";
     public string ManifestNumber { get; set; } = "";
     public string BillNumber { get; set; } = "";
@@ -54,6 +57,7 @@ public sealed class DeclarationItem
     public int LineNumber { get; set; }
     public string Description { get; set; } = "";
     public string HsCode { get; set; } = "";
+    public string ItemCategory { get; set; } = "";
     public decimal InvoiceValue { get; set; }
     public string Currency { get; set; } = "";
     public decimal ExchangeRate { get; set; }
@@ -70,7 +74,7 @@ public sealed record AuditEntry(
 
 public static class ShipmentRules
 {
-    private static readonly Regex AciPattern = new(@"^\d{19}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex AciPattern = new(@"\A[0-9]{19}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly HashSet<string> AllowedStatuses =
         ["SHIPMENT_RECEIVED", "UNDER_REVIEW", "NOT_READY", "READY_FOR_DEDUCTION"];
 
@@ -103,6 +107,7 @@ public static class ShipmentRules
     {
         success = true, source = "DOTNET_GATEWAY", acid = s.Acid,
         importerName = s.ImporterName, commercialRegister = s.CommercialRegister,
+        taxRegistrationNumber = s.TaxRegistrationNumber, consignee = s.Consignee, shipmentType = s.ShipmentType,
         quotaCode = s.QuotaCode, declarationNumber = s.DeclarationNumber,
         declarationDate = s.DeclarationDate, manifestNumber = s.ManifestNumber,
         billNumber = s.BillNumber, deliveryOrder = s.DeliveryOrder,

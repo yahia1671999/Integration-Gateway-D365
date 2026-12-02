@@ -1,0 +1,82 @@
+"""Actual HTTP integration: start mock + gateway in MOCK mode before executing."""
+import json
+import urllib.request
+import urllib.error
+import uuid
+import os
+from datetime import datetime, timezone
+
+MOCK = "http://127.0.0.1:5090/api/v1"
+GW = "http://127.0.0.1:5080/api/v1"
+MK = os.environ["Mock__ApiKey"]
+GK = os.environ["Gateway__ApiKey"]
+ACI = "4158478851991234001"
+
+def call(base, path, payload=None, expected=200, auth=True):
+    headers = {"Content-Type": "application/json"}
+    if auth:
+        headers["X-Mock-Api-Key" if base == MOCK else "X-Gateway-Api-Key"] = MK if base == MOCK else GK
+    req = urllib.request.Request(base + path, data=None if payload is None else json.dumps(payload).encode(), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as res:
+            status, raw = res.status, res.read()
+    except urllib.error.HTTPError as ex:
+        status, raw = ex.code, ex.read()
+    assert status == expected, (path, status, expected, raw)
+    return json.loads(raw) if raw else {}
+
+def msg(**fields):
+    return dict(messageId=str(uuid.uuid4()), acid=ACI, **fields)
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+# Read the independent source, then simulate Dynamics sending payment approval.
+call(GW, "/shipments/" + ACI)
+assert call(GW, "/workflow/" + ACI)["stage"] == "AWAITING_PAYMENT_APPROVAL"
+call(GW, "/workflow/" + ACI, expected=401, auth=False)
+call(GW, "/workflow/" + ACI + "/certificate", expected=404)
+cert = msg(certificateNumber="SIM-CERT-001", revision=1, preliminaryNumber="SIM-PRE-001",
+           date46="2026-12-01", interestedParty="Synthetic importer", correctionNote="")
+call(MOCK, "/admin/workflow/publish-certificate", cert, expected=409)
+pay = msg(legalEntity="EG01", importPermitNumber="SIM-PERMIT-001", importDeclarationNumber="SIM-IMPORT-001",
+          paymentReference="SIM-PAY-001", paidAmount=100, currency="EGP", approvedAt=now())
+receipt = call(GW, "/workflow/payment-approval", pay)
+assert receipt["status"] == "ACCEPTED"
+assert call(GW, "/workflow/payment-approval", pay)["receiptId"] == receipt["receiptId"]
+call(GW, "/workflow/payment-approval", dict(pay, paidAmount=999), expected=409)
+assert call(MOCK, "/workflow/" + ACI)["stage"] == "PAYMENT_APPROVED"
+# Customs publishes a versioned snapshot; old status API alone is not publication.
+call(MOCK, "/admin/status", dict(acid=ACI, status="READY_FOR_DEDUCTION"))
+call(MOCK, "/admin/workflow/publish-certificate", cert)
+read = call(GW, "/workflow/" + ACI + "/certificate")
+assert read["certificate"]["revision"] == 1 and read["shipment"]["acid"] == ACI and read["shipment"]["items"]
+notice = msg(certificateNumber="SIM-CERT-001", revision=1, reason="Test description mismatch", fields=["items[0].description"])
+call(GW, "/workflow/discrepancies", notice)
+assert call(MOCK, "/workflow/" + ACI)["stage"] == "CORRECTION_REQUIRED"
+call(GW, "/workflow/" + ACI + "/certificate", expected=409)
+deduction = msg(certificateNumber="SIM-CERT-001", revision=1, importPermitNumber="SIM-PERMIT-001",
+                transactionId="SIM-TXN-001", quotaCode="SIM-Q-76041", customsAcceptedValue=1000,
+                rationedValue=500, deductedAmount=500, remainingQuota=1500, currency="EGP", approvedAt=now())
+call(GW, "/workflow/deduction-approval", deduction, expected=409)
+# Revise the source record, publish a new immutable snapshot.
+shipment = call(MOCK, "/shipments/" + ACI)
+shipment["items"][0]["description"] = "Corrected synthetic item"
+call(MOCK, "/admin/import", {"shipments": [shipment]})
+cert2 = dict(cert, messageId=str(uuid.uuid4()), revision=2, correctionNote="Corrected item description")
+call(MOCK, "/admin/workflow/publish-certificate", cert2)
+read = call(GW, "/workflow/" + ACI + "/certificate")
+assert read["certificate"]["revision"] == 2
+assert read["shipment"]["items"][0]["description"] == "Corrected synthetic item"
+call(GW, "/workflow/deduction-approval", deduction, expected=409)
+deduction["revision"] = 2
+r = call(GW, "/workflow/deduction-approval", deduction)
+assert call(GW, "/workflow/deduction-approval", deduction)["receiptId"] == r["receiptId"]
+call(GW, "/workflow/deduction-approval", dict(deduction, messageId=str(uuid.uuid4())), expected=409)
+final = call(MOCK, "/workflow/" + ACI)
+assert final["stage"] == "DEDUCTION_APPROVED" and final["testOnly"]
+assert len(final["messages"]) == 5
+assert call(GW, "/workflow/" + ACI)["deduction"]["transactionId"] == "SIM-TXN-001"
+logs = call(GW, "/integration/logs")["logs"]
+assert any(x["action"] == "DEDUCTION_APPROVAL" and x["result"] == "ACCEPTED" for x in logs)
+print("PASS: payment approval -> certificate -> discrepancy -> correction -> deduction receipt; duplicate/stale rejection.")

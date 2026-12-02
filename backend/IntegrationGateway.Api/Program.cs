@@ -23,6 +23,8 @@ if (mode == "LIVE")
 }
 
 builder.Services.AddOpenApi();
+builder.Services.AddHttpClient<MockWorkflowRelay>(c=>c.Timeout=TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler { AllowAutoRedirect=false });
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("Gateway.Sync", policy =>
@@ -109,6 +111,41 @@ api.MapGet("/health", (IConfiguration c) => Results.Ok(new
 var endpoints = mode == "LIVE"
     ? app.MapGroup("/api/v1").RequireAuthorization()
     : api;
+
+endpoints.MapMockWorkflow(mode);
+
+// Read-only diagnostic: prove the caller key and the actual external lookup path.
+endpoints.MapGet("/integration/connection-test", async Task<IResult> (
+    string? acid, IConfiguration c, HttpContext http, NafezaConnector nafeza, CancellationToken ct) =>
+{
+    http.Response.Headers["Cache-Control"] = "no-store";
+    if (mode != "MOCK") return Results.Json(new { success=false, error="MOCK_MODE_REQUIRED" },statusCode:403);
+    if (RequireDemoKey(http,c) is { } denied) return denied;
+    var correlationId = http.Items["CorrelationId"]?.ToString();
+    if (!ShipmentRules.IsValidAci(acid))
+        return Results.BadRequest(new { success=false, gatewayAuthenticated=true, error="INVALID_ACID_FORMAT", correlationId });
+    try
+    {
+        var shipment = await nafeza.LookupAsync(acid!,ct);
+        return Results.Ok(new { success=true, gatewayAuthenticated=true, mockLookupVerified=true,
+            mode, acid=shipment.Acid, source="THIRD_PARTY_MOCK", correlationId, checkedAt=DateTimeOffset.UtcNow });
+    }
+    catch (ConnectorContractException ex)
+    {
+        return Results.Json(new { success=false, gatewayAuthenticated=true, mockLookupVerified=false,
+            error=ex.Message, correlationId },statusCode:ex.Message=="NAFEZA_ACI_NOT_FOUND"?404:502);
+    }
+    catch (HttpRequestException)
+    {
+        return Results.Json(new { success=false, gatewayAuthenticated=true, mockLookupVerified=false,
+            error="EXTERNAL_SOURCE_UNAVAILABLE", correlationId },statusCode:502);
+    }
+    catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+    {
+        return Results.Json(new { success=false, gatewayAuthenticated=true, mockLookupVerified=false,
+            error="EXTERNAL_SOURCE_TIMEOUT", correlationId },statusCode:504);
+    }
+});
 
 endpoints.MapGet("/shipments", async (IShipmentStore db, CancellationToken ct) =>
     Results.Ok(new { success = true, mode, shipments = await db.ListAsync(ct) }));
