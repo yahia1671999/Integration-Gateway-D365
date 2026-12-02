@@ -109,3 +109,6 @@ Do not deploy mock data or demo API keys to production.
 ## Bidirectional customs workflow — MOCK only
 
 Read [Integration Technical Specification](docs/INTEGRATION_TECHNICAL_SPECIFICATION.md) for five integration points, DTOs, validation, error codes and UAT. The Gateway portal now has **التكامل في الاتجاهين** and the independent Mock portal can publish versioned customs certificates. Run Gateway in MOCK mode; install .NET 9 and .NET 10 SDKs. The mock stores acknowledgments and reported approvals, never actual D365 quota postings.
+
+### Importer tax registration number (TRN)
+The mock source and Gateway display the TRN next to importer name and CR. Use the mock admin screen to save a nine-digit test TRN as text, then refresh the ACI lookup. The Excel Shipments sheet and D365 mapping preview include `taxRegistrationNumber`. Original fictional seed identities receive missing-value backfill without resetting workflow data. Existing certificate snapshots are immutable; actual official source/target mapping remains pending.
