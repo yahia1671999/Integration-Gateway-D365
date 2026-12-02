@@ -28,7 +28,7 @@ with sync_playwright() as pw:
         connect.click()
     assert res.value.status == 200
     assert res.value.json()["mockLookupVerified"] is True
-    expect(status).to_contain_text("تم التحقق من المفتاح")
+    expect(status).to_contain_text("تم التحقق من Gateway واستدعاء الشحنة من محاكي نافذة")
     expect(status.get_by_text("Verified", exact=True)).to_have_count(2)
     key.fill(KEY + "x")
     expect(status.get_by_text("Not verified", exact=True)).to_have_count(2)
