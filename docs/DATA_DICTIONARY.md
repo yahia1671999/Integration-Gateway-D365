@@ -28,6 +28,7 @@
 | `acid` | `string` | رقم ACI للاستعلام | `"4158478851991234001"` | **Required**, exactly 19 decimal digits in the current .NET `^\\d{19}$` regex. Note: `\\d` matches Unicode decimal digits as well; ASCII-only validation is not yet enforced |
 | `importerName` | `string` | اسم المستورد | `"شركة بورسعيد للتجارة العامة (بيانات اختبار)"` | **Required**, non-blank |
 | `commercialRegister` | `string` | رقم السجل التجاري | `"SIM-CR-096041"` | **Required**, non-blank; no number/length pattern imposed |
+| `taxRegistrationNumber` | `string` | رقم التسجيل الضريبي للمتعامل (TRN) | `"010000001"` (synthetic) | 9 ASCII digits if supplied; empty for legacy missing data; retain leading zeros; not the tax file or national ID |
 | `quotaCode` | `string` | كود الحصة الاستيرادية | `"SIM-Q-76041"` | Optional; no specific check |
 | `manifestNumber` | `string` | رقم المانيفستو/قائمة الشحن | `"SIM-MAN-826312972"` | Optional; no specific check |
 | `billNumber` | `string` | رقم بوليصة الشحن | `"SIM-BL-M926312972"` | **Required**, non-blank |
@@ -171,6 +172,7 @@ The D365 connector currently *proposes* sending `{ "request": { "acid", "legalEn
 | `declaredValue` | القيمة المقر عنها | **TBD** | **TBD** |
 | `containers` | عدد الحاويات فقط في المرجع | **TBD** | **TBD** |
 | `importerName` / `commercialRegister` | Not confirmed in 27-column import-order sheet | **TBD** | **TBD** |
+| `taxRegistrationNumber` | Mock `taxRegistrationNumber` / Excel `Shipments.taxRegistrationNumber`; official source field TBD | `shipment.taxRegistrationNumber` (proposed JSON); `_shipmentJson.taxRegistrationNumber` for test X++ | Actual D365 party registration table/EDT and matching logic TBD |
 | `loadingCountry` / `loadingPort` / `dischargePort` | Not confirmed in 27-column import-order sheet | **TBD** | **TBD** |
 | `items[].hsCode` / `items[].originCountry` | Not confirmed in 27-column import-order sheet | **TBD** | **TBD** |
 | `status` | No approved status mapping in source workbook | **TBD** | **TBD** |
@@ -185,6 +187,7 @@ The example Excel workbook had numeric ACI cells displaying 19 digits. Excel's u
 |---|---|---|---|
 | Shipment ACI | Exactly 19 decimal digits using .NET `\\d` (Unicode digits accepted) | OpenAPI declares ASCII `[0-9]` | Align regex across implementation and contract; confirm official NAFEZA length |
 | Importer name / CR | Non-blank | Marked required | Confirm real identity and legal entity matching |
+| Importer TRN | 9 digits, text, or empty for legacy | Format only; no official verification | Match with legal entity/party and CR in D365; do not infer from ACI |
 | Bill number | Non-blank | Marked required | Confirm 1:N bill/shipment rules |
 | Containers and items | Arrays cannot be null; **may be empty** except READY requires item | Marked required | Define minimum cardinality for each workflow |
 | Status | Allowed enum | Marked required; loosely described as string | Publish enum in Swagger and agree status semantics |
