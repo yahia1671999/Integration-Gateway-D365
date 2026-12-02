@@ -61,7 +61,7 @@ api.MapGet("/declarations/{id}", async Task<IResult> (string id, MockShipmentSto
 {
     var s = (await store.ListAsync(ct)).FirstOrDefault(x => x.DeclarationNumber == id);
     return s is null ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
-        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.Area, s.Declarant, s.Containers, s.Items });
+        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Items });
 });
 
 api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, MockShipmentStore store, CancellationToken ct) =>
@@ -81,6 +81,17 @@ api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, Mock
     {
         return Results.Json(new { success = false, error = "DECLARATION_ITEMS_REQUIRED" }, statusCode: 422);
     }
+});
+
+api.MapPost("/admin/tax-registration", async Task<IResult> (MockTaxRegistrationChange? change, MockShipmentStore store, CancellationToken ct) =>
+{
+    if (change is null || !MockValidation.IsAci(change.Acid))
+        return Results.BadRequest(new { success=false, error="INVALID_ACI_FORMAT" });
+    if (change.TaxRegistrationNumber is null || !System.Text.RegularExpressions.Regex.IsMatch(change.TaxRegistrationNumber, @"\A[0-9]{9}\z"))
+        return Results.Json(new { success=false, error="INVALID_TAX_REGISTRATION_NUMBER" }, statusCode:422);
+    if (!await store.ChangeTaxRegistrationAsync(change.Acid,change.TaxRegistrationNumber,ct))
+        return Results.NotFound(new { success=false,error="ACI_NOT_FOUND" });
+    return Results.Ok(new { success=true,change.Acid,change.TaxRegistrationNumber });
 });
 
 api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, MockShipmentStore store, CancellationToken ct) =>

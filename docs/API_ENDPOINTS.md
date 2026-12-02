@@ -20,7 +20,7 @@ Health example:
 ```
 The health response does NOT indicate a successful live ping.
 
-GET shipment example: `GET /api/v1/shipments/4158478851991234001`; response is a canonical flattened shipment with `acid`, `importerName`, `commercialRegister`, `manifestNumber`, `billNumber`, `loadingCountry`, `loadingPort`, `dischargePort`, `shippingDate`, `dischargeDate`, `containers`, `invoices`, `declarationStatus`, `items` and `deductionEnabled`. Values are fictional and sourced from `backend/IntegrationGateway.Api/Seed/demo-shipments.json`.
+GET shipment example: `GET /api/v1/shipments/4158478851991234001`; response is a canonical flattened shipment with `acid`, `importerName`, `commercialRegister`, `taxRegistrationNumber`, `manifestNumber`, `billNumber`, `loadingCountry`, `loadingPort`, `dischargePort`, `shippingDate`, `dischargeDate`, `containers`, `invoices`, `declarationStatus`, `items` and `deductionEnabled`. Values are fictional and sourced from `backend/IntegrationGateway.Api/Seed/demo-shipments.json`.
 
 19-digit validation:
 - `GET /shipments/124` => HTTP 400 `INVALID_ACID_FORMAT`.
@@ -33,7 +33,7 @@ POST /api/v1/simulator/import
 Content-Type: application/json
 X-Gateway-Api-Key: <local-demo-secret>
 
-{"shipments":[{"acid":"4158478851991234001","importerName":"...", "commercialRegister":"...", "billNumber":"...", "status":"NOT_READY", "containers":[], "items":[]}]}
+{"shipments":[{"acid":"4158478851991234001","importerName":"...", "commercialRegister":"...", "taxRegistrationNumber":"010000001", "billNumber":"...", "status":"NOT_READY", "containers":[], "items":[]}]}
 ```
 Other optional fields are part of the DTO in `Domain.cs`. `1..100` records accepted; duplicate ACI inside the request returns 409; repeated existing ACI is **updated**, not rejected. Invalid records produce 422. The UI parses five-sheet XLSX and POSTs JSON; the API does not accept multipart XLSX.
 
@@ -60,3 +60,6 @@ Authentication:
 - LIVE: `Auth__Mode=Entra`, `Auth__Authority`, `Auth__Audience`; all API endpoints other than health enforce bearer JWT. LIVE requires PostgreSQL and both connector Enabled flags, and real DTO mapping still must be approved.
 
 Source of truth: .NET implementation under `backend/IntegrationGateway.Api/Program.cs`. For full environment setup and risks see `docs/DOTNET_BACKEND.md`. Development-only runtime OpenAPI: `/openapi/v1.json`.
+
+### Importer tax registration (TRN)
+Shipment, declaration and certificate snapshot responses include the importer TRN as `taxRegistrationNumber`; D365 preview maps it to `request.shipment.taxRegistrationNumber`. The X++ test service receives it inside the JSON string parameter `_shipmentJson`. Mock-only source edit: `POST http://127.0.0.1:5090/api/v1/admin/tax-registration` with `X-Mock-Api-Key` and body `{"acid":"4158478851991234001","taxRegistrationNumber":"010000001"}`. 200 saved, 401 unauthorized, 400 malformed ACI, 404 missing ACI, 422 invalid TRN. Re-query Gateway afterward. Published certificate snapshots remain immutable. All numbers shown are synthetic; empty is allowed for legacy data.

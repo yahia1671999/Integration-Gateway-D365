@@ -46,11 +46,13 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 </section>
 <section class="panel">
  <div class="summary"><h2>سجل الشحنات</h2><span class="tag" id="count">0 شحنات</span></div>
- <div class="tablewrap"><table><thead><tr><th>ACI</th><th>المستورد</th><th>رقم البوليصة</th><th>حالة الإقرار</th><th>عرض</th></tr></thead><tbody id="rows"><tr><td colspan="5">اضغط اتصال لعرض البيانات</td></tr></tbody></table></div>
+ <div class="tablewrap"><table><thead><tr><th>ACI</th><th>المستورد</th><th>السجل التجاري</th><th>رقم التسجيل الضريبي</th><th>رقم البوليصة</th><th>حالة الإقرار</th><th>عرض</th></tr></thead><tbody id="rows"><tr><td colspan="7">اضغط اتصال لعرض البيانات</td></tr></tbody></table></div>
 </section>
 <section class="panel">
  <h2>بيانات الشحنة وتعديل الحالة</h2>
  <div class="row"><div><label>رقم ACI</label><input id="aci" dir="ltr" placeholder="19 digits" maxlength="19"/></div><button id="lookup" type="button">استعلام</button><div><label for="status">الحالة الجديدة</label><select id="status"><option>NOT_READY</option><option>SHIPMENT_RECEIVED</option><option>UNDER_REVIEW</option><option>READY_FOR_DEDUCTION</option></select></div><button id="save" type="button">حفظ حالة الإقرار</button></div>
+ <div class="row" style="margin-top:16px"><div><label for="taxRegistration">رقم التسجيل الضريبي (9 أرقام)</label><input id="taxRegistration" dir="ltr" inputmode="numeric" placeholder="010000001"/></div><button id="saveTaxRegistration" type="button">حفظ الرقم الضريبي للشحنة</button></div>
+ <p class="muted">تعديل بيانات الاختبار في مصدر الشحنة فقط؛ لا يغير نسخة شهادة منشورة. أعد الاستعلام من Gateway.</p>
  <pre id="details">—</pre>
 </section>
 <section class="panel">
@@ -73,7 +75,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 <section class="panel">
  <h2>استيراد شحنات JSON إلى مصدر البيانات الخارجي</h2>
  <p class="muted">الصيغة: <code>{"shipments":[{"acid":"19 digits",...}]}</code>، بحد أقصى 100 شحنة. الإدخال محصور على بيانات اختبار خيالية.</p>
- <textarea id="jsonInput" placeholder='{"shipments":[{"acid":"...","importerName":"...","commercialRegister":"...","billNumber":"...","status":"NOT_READY","containers":[],"items":[]}]}'></textarea>
+ <textarea id="jsonInput" placeholder='{"shipments":[{"acid":"...","importerName":"...","commercialRegister":"...","taxRegistrationNumber":"010000001","billNumber":"...","status":"NOT_READY","containers":[],"items":[]}]}'></textarea>
  <div class="toolbar"><button id="import" type="button">استيراد JSON</button><button class="outline" id="download" type="button">تصدير الشحنات JSON</button><button class="warn" id="reset" type="button">استعادة البيانات التجريبية الأصلية</button></div>
 </section>
 </div>
@@ -95,11 +97,11 @@ function render(list){
   cache=list;el("rows").replaceChildren();
   el("count").textContent=list.length+" شحنات";
   for(const s of list){
-    const tr=document.createElement("tr");td(tr,s.acid);td(tr,s.importerName);td(tr,s.billNumber);td(tr,s.status);
+    const tr=document.createElement("tr");td(tr,s.acid);td(tr,s.importerName);td(tr,s.commercialRegister);td(tr,s.taxRegistrationNumber||"غير متوفر");td(tr,s.billNumber);td(tr,s.status);
     const cell=td(tr,""),b=document.createElement("button");b.textContent="تفاصيل";b.className="outline";b.addEventListener("click",()=>show(s));cell.appendChild(b);el("rows").appendChild(tr)
   }
 }
-function show(s){el("aci").value=s.acid;el("status").value=s.status;el("details").textContent=JSON.stringify(s,null,2)}
+function show(s){el("aci").value=s.acid;el("status").value=s.status;el("taxRegistration").value=s.taxRegistrationNumber||"";el("details").textContent=JSON.stringify(s,null,2)}
 async function load(){
   try{const x=await call("/shipments");render(x.shipments||[]);message("تم الاتصال بمصدر بيانات النافذة التجريبي",true)}
   catch(e){if(el("secret").value)message("فشل تحميل البيانات: "+e.message,false)}
@@ -112,6 +114,16 @@ el("save").addEventListener("click",async()=>{
  try{
   const s=await call("/admin/status","POST",{acid:el("aci").value.trim(),status:el("status").value});
   message("تم تحديث حالة "+s.acid+" في مصدر البيانات الخارجي. أعد الاستعلام من Gateway لتحديث نسخته.",true);await load();
+ }catch(e){}
+});
+el("saveTaxRegistration").addEventListener("click",async()=>{
+ const acid=el("aci").value.trim();
+ const tax=el("taxRegistration").value.replace(/[\s-]/g,"").replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0));
+ if(!/^[0-9]{9}$/.test(tax)){message("رقم التسجيل الضريبي يجب أن يتكون من 9 أرقام",false);return}
+ try{
+  await call("/admin/tax-registration","POST",{acid,taxRegistrationNumber:tax});
+  await load();show(await call("/shipments/"+encodeURIComponent(acid)));
+  message("تم حفظ رقم التسجيل الضريبي في مصدر الشحنة التجريبي؛ أعد الاستعلام من Gateway",true);
  }catch(e){}
 });
 el("import").addEventListener("click",async()=>{
