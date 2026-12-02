@@ -11,7 +11,7 @@ The uploaded workbook `IMPORT_ORDER.xlsx` contains an `ACI` column. Sampled entr
 - UI lookup and Excel import require `/^\\d{19}$/`.
 - GET `/api/v1/shipments/{acid}` returns 400 `INVALID_ACID_FORMAT` if not 19 digits, 404 `ACID_NOT_FOUND` for unknown 19-digit IDs, 200 for the three fixtures.
 - Import XLSX ACI column as **Text** before values are typed. If source already stored 19-digit numbers with truncated/rounded digits, converting them to text cannot restore original digits.
-- Browser-local simulated shipments persist in `nafeza-preview-v3` localStorage; real integrations remain disconnected.
+- Gateway stores the simulation in memory or PostgreSQL; the independent mock uses its own JSON store.
 - The length is based on the provided Excel and must **not** be claimed as the official live NAFEZA ACID specification.
 
 ## Demo business data
@@ -25,3 +25,6 @@ curl -i http://localhost:3000/api/v1/shipments/4406798181991236003
 curl -i http://localhost:3000/api/v1/shipments/124
 ```
 Expected: 200, 200, 200, then 400 for invalid length. Do not interpret demo success as actual NAFEZA connectivity.
+
+## Synthetic importer tax registration
+The original three ACIs above respectively use fictional TRNs `010000001`, `010000002`, `010000003`. They are text (leading zeros retained), not verified real taxpayer identifiers. Store `taxRegistrationNumber` in the Shipments Excel tab as text. Missing legacy values remain empty, except exact original synthetic seed identities upgraded in Mock storage.
