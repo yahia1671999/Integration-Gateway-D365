@@ -61,7 +61,7 @@ api.MapGet("/declarations/{id}", async Task<IResult> (string id, MockShipmentSto
 {
     var s = (await store.ListAsync(ct)).FirstOrDefault(x => x.DeclarationNumber == id);
     return s is null ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
-        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.Area, s.Declarant, s.Containers, s.Items });
+        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Items });
 });
 
 api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, MockShipmentStore store, CancellationToken ct) =>
