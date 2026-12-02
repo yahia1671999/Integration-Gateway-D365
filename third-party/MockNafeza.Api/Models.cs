@@ -69,6 +69,9 @@ public static class MockValidation
         if (!IsAci(s.Acid)) errors.Add("acid must be 19 ASCII digits");
         if (string.IsNullOrWhiteSpace(s.ImporterName)) errors.Add("importerName is required");
         if (string.IsNullOrWhiteSpace(s.CommercialRegister)) errors.Add("commercialRegister is required");
+        if (s.TaxRegistrationNumber is null || (s.TaxRegistrationNumber.Length != 0 &&
+            !System.Text.RegularExpressions.Regex.IsMatch(s.TaxRegistrationNumber, @"\A[0-9]{9}\z")))
+            errors.Add("taxRegistrationNumber: expected 9 ASCII digits as text or empty for legacy records");
         if (string.IsNullOrWhiteSpace(s.BillNumber)) errors.Add("billNumber is required");
         if (!Statuses.Contains(s.Status)) errors.Add("unsupported status");
         if (s.InvoiceValue < 0) errors.Add("invoiceValue cannot be negative");
