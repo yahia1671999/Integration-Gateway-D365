@@ -25,6 +25,22 @@ public final class LocalNafezaShipmentService
             throw error('The shipment ACI does not match the request.');
         }
 
+        // Optional for older shipments; validate the canonical importer TRN as text.
+        Newtonsoft.Json.Linq.JToken tax = shipment.SelectToken('taxRegistrationNumber');
+        if (tax)
+        {
+            if (tax.get_Type() != Newtonsoft.Json.Linq.JTokenType::String)
+            {
+                throw error('Tax registration number must be a string.');
+            }
+            str taxRegistrationNumber = tax.ToString();
+            if (taxRegistrationNumber && (strLen(taxRegistrationNumber) != 9 ||
+                strKeep(taxRegistrationNumber, '0123456789') != taxRegistrationNumber))
+            {
+                throw error('Tax registration number must contain 9 ASCII digits.');
+            }
+        }
+
         return _acid;
     }
 ]]></Source>

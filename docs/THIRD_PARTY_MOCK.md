@@ -160,3 +160,6 @@ Invoke-RestMethod -Method Post -Headers $gwHeaders -ContentType "application/jso
 - To migrate to an official source, **do not** simply rename this mock or promote mock credentials. Implement verified DTO mapping and security based on NAFEZA's contract, and validate through UAT.
 
 **CI:** `.github/workflows/mock-integration.yml` launches both .NET services and verifies a real HTTP lookup, source status change, Gateway cache refresh, 404 behavior, and D365 preview without posting.
+
+## Importer tax registration
+The shipment list/detail shows TRN beside importer name and CR. In the mock portal select a shipment, enter its nine-digit test TRN and click **حفظ الرقم الضريبي للشحنة**; re-query Gateway. Authenticated endpoint: POST /api/v1/admin/tax-registration with JSON acid and taxRegistrationNumber (string). Existing original synthetic seeds are backfilled only on exact ACI/name/CR match when blank; other legacy rows are not invented. Published certificate snapshots are unchanged; corrections require a new revision. Excel exports the same canonical field in Shipments; Gateway import remains SIMULATION-only.

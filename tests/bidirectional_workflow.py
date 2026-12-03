@@ -32,7 +32,14 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 # Read the independent source, then simulate Dynamics sending payment approval.
-call(GW, "/shipments/" + ACI)
+source = call(MOCK, "/shipments/" + ACI)
+assert source["taxRegistrationNumber"] == "010000001"
+call(MOCK, "/admin/tax-registration", {"acid": ACI, "taxRegistrationNumber": "invalid"}, expected=422)
+call(MOCK, "/admin/tax-registration", {"acid": ACI, "taxRegistrationNumber": "010000001"}, expected=401, auth=False)
+assert call(MOCK, "/admin/tax-registration", {"acid": ACI, "taxRegistrationNumber": "010000001"})["taxRegistrationNumber"] == "010000001"
+assert call(GW, "/shipments/" + ACI)["taxRegistrationNumber"] == "010000001"
+preview = call(GW, "/integration/d365/preview", {"acid": ACI, "legalEntity": "EG01", "operation": "SHIPMENT"})
+assert preview["request"]["shipment"]["taxRegistrationNumber"] == "010000001"
 assert call(GW, "/workflow/" + ACI)["stage"] == "AWAITING_PAYMENT_APPROVAL"
 call(GW, "/workflow/" + ACI, expected=401, auth=False)
 call(GW, "/workflow/" + ACI + "/certificate", expected=404)
@@ -50,6 +57,7 @@ assert call(MOCK, "/workflow/" + ACI)["stage"] == "PAYMENT_APPROVED"
 call(MOCK, "/admin/status", dict(acid=ACI, status="READY_FOR_DEDUCTION"))
 call(MOCK, "/admin/workflow/publish-certificate", cert)
 read = call(GW, "/workflow/" + ACI + "/certificate")
+assert read["shipment"]["taxRegistrationNumber"] == "010000001"
 assert read["certificate"]["revision"] == 1 and read["shipment"]["acid"] == ACI and read["shipment"]["items"]
 notice = msg(certificateNumber="SIM-CERT-001", revision=1, reason="Test description mismatch", fields=["items[0].description"])
 call(GW, "/workflow/discrepancies", notice)
@@ -66,6 +74,7 @@ call(MOCK, "/admin/import", {"shipments": [shipment]})
 cert2 = dict(cert, messageId=str(uuid.uuid4()), revision=2, correctionNote="Corrected item description")
 call(MOCK, "/admin/workflow/publish-certificate", cert2)
 read = call(GW, "/workflow/" + ACI + "/certificate")
+assert read["shipment"]["taxRegistrationNumber"] == "010000001"
 assert read["certificate"]["revision"] == 2
 assert read["shipment"]["items"][0]["description"] == "Corrected synthetic item"
 call(GW, "/workflow/deduction-approval", deduction, expected=409)

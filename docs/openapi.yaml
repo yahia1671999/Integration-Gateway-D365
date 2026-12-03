@@ -60,7 +60,11 @@ paths:
           description: Canonical shipment with invoices, containers and readiness
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001'}
         '400': {description: Invalid ACI format}
         '404': {description: ACI not found in simulation}
         '502': {description: LIVE connector or contract error}
@@ -174,6 +178,7 @@ components:
         acid: {type: string, pattern: '^[0-9]{19}$'}
         importerName: {type: string}
         commercialRegister: {type: string}
+        taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001', description: 'Importer TRN; empty for legacy missing data; preserve leading zeros'}
         quotaCode: {type: string}
         manifestNumber: {type: string}
         billNumber: {type: string}

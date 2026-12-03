@@ -28,3 +28,17 @@ X-Gateway-Api-Key: {{apiKey}}
 ### Integration audit
 GET {{host}}/api/v1/integration/logs?take=50
 X-Gateway-Api-Key: {{apiKey}}
+
+### D365 mapping preview (MOCK/SIMULATION, no posting)
+POST {{host}}/api/v1/integration/d365/preview
+Content-Type: application/json
+X-Gateway-Api-Key: {{apiKey}}
+
+{"acid":"{{aci}}","legalEntity":"EG01","operation":"SHIPMENT"}
+
+### Update mock source TRN (test only; re-query Gateway)
+POST http://127.0.0.1:5090/api/v1/admin/tax-registration
+Content-Type: application/json
+X-Mock-Api-Key: REPLACE_WITH_LOCAL_MOCK_KEY
+
+{"acid":"{{aci}}","taxRegistrationNumber":"010000001"}

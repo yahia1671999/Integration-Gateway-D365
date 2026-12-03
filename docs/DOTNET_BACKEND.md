@@ -118,3 +118,6 @@ The .NET connector obtains an OAuth 2.0 token with `{D365 origin}/.default`, the
 - Microsoft F&O endpoints: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/services-home-page
 - Microsoft F&O custom services: https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/custom-services
 - Microsoft .NET support policy: https://dotnet.microsoft.com/en-us/platform/support/policy
+
+## Importer TRN
+Canonical Shipment.TaxRegistrationNumber is serialized as taxRegistrationNumber in JSONB, raw lookup, declaration and D365 mapping. No SQL column migration is necessary. Excel Shipments.taxRegistrationNumber is text; validate 9 ASCII digits when present, allow blank legacy records, never generate a real TRN from other identifiers. D365 mock service validates its string format; actual party registration mapping awaits approval.

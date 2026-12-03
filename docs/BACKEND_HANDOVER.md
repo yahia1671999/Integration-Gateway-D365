@@ -29,3 +29,6 @@ Frontend Next.js can be hosted on Vercel; backend must be deployed separately on
 SIMULATION writes and logs require `X-Gateway-Api-Key`; real/live requires Entra JWT and PostgreSQL. Keep all secrets out of Git and browser storage. Do not upload actual customs Excel to a public demo. Use HTTPS and a restricted network for team testing.
 
 **Full implementation and launch checklist:** [DOTNET_BACKEND.md](./DOTNET_BACKEND.md).
+
+### Importer identity extension
+Transfer importer name, CR and TRN together. TRN source is the canonical `taxRegistrationNumber` string; Excel Shipments, Gateway responses, certificate snapshot and proposed D365 JSON preserve it. X++ test service validates the format; real Dynamics party registration/EDT mapping and matching require sign-off. Empty legacy values are visible as missing, not inferred.

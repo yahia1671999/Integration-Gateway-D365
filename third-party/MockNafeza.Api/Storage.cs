@@ -39,6 +39,20 @@ public sealed class MockShipmentStore(IConfiguration config)
                 if (stored.Any(x => MockValidation.Validate(x).Count > 0))
                     throw new InvalidOperationException("Mock database contains invalid shipments");
                 _shipments = stored;
+                // Upgrade only the three known fictional identities, never overwrite a supplied number.
+                var seeds = await ReadSeedAsync(ct);
+                var changed = false;
+                foreach (var shipment in _shipments)
+                {
+                    var seed = seeds.FirstOrDefault(x => x.Acid == shipment.Acid &&
+                        x.CommercialRegister == shipment.CommercialRegister && x.ImporterName == shipment.ImporterName);
+                    if (seed is not null && shipment.TaxRegistrationNumber.Length == 0)
+                    {
+                        shipment.TaxRegistrationNumber = seed.TaxRegistrationNumber;
+                        changed = true;
+                    }
+                }
+                if (changed) await PersistLockedAsync(ct);
             }
         }
         finally { _mutex.Release(); }
@@ -74,6 +88,20 @@ public sealed class MockShipmentStore(IConfiguration config)
             if (MockValidation.Validate(copy).Count > 0)
                 throw new InvalidOperationException("DECLARATION_ITEMS_REQUIRED");
             s.Status = status;
+            await PersistLockedAsync(ct);
+            return true;
+        }
+        finally { _mutex.Release(); }
+    }
+
+    public async Task<bool> ChangeTaxRegistrationAsync(string aci, string tax, CancellationToken ct)
+    {
+        await _mutex.WaitAsync(ct);
+        try
+        {
+            var s = _shipments.FirstOrDefault(x => x.Acid == aci);
+            if (s is null) return false;
+            s.TaxRegistrationNumber = tax;
             await PersistLockedAsync(ct);
             return true;
         }
