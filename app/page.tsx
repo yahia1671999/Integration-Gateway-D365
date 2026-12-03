@@ -7,6 +7,13 @@ type Event={time:string;acid:string;action:string;status:string};
 type D365Check={status:"verified"|"failed"|"not_configured";error?:string};
 type ConnectionCheck={state:"idle"|"checking"|"passed"|"failed";gateway:boolean;mock:boolean;detail:string;d365?:D365Check;correlation?:string;checkedAt?:string};
 const initialConnection:ConnectionCheck={state:"idle",gateway:false,mock:false,detail:"لم يتم التحقق من المفتاح بعد"};
+const gatewayKeyStorageName="nafeza-gateway:local-api-key";
+
+function localGatewayStorage():Storage|undefined {
+  if(typeof window==="undefined"||!["localhost","127.0.0.1","[::1]"].includes(window.location.hostname))return;
+  try{return window.localStorage;}catch{return;}
+}
+
 function dynamicsStatus(result?:D365Check):string {
  if(result?.status==="verified")return "تم التحقق من اتصال Dynamics";
  if(result?.status==="failed")return "فشل اختبار Dynamics";
@@ -42,12 +49,22 @@ export default function Home(){
  const [connection,setConnection]=useState<ConnectionCheck>(initialConnection);
  const [lookupBusy,setLookupBusy]=useState(false);
  const [d365SendBusy,setD365SendBusy]=useState(false);
+ const [localKeyStorage,setLocalKeyStorage]=useState<"unavailable"|"empty"|"saved">("unavailable");
  const [tab,setTab]=useState("dashboard"),[ships,setShips]=useState<Sh[]>([]),
  [logs,setLogs]=useState<Event[]>([]),[acid,setAcid]=useState("4158478851991234001"),
  [selected,setSelected]=useState("4158478851991234001"),[msg,setMsg]=useState(""),
  [preview,setPreview]=useState<Sh[]>([]),[apiKey,setApiKey]=useState(""),
  [backendOnline,setBackendOnline]=useState(false),[backendMode,setBackendMode]=useState("SIMULATION"),
  [legalEntity,setLegalEntity]=useState("EG01"),[d365Preview,setD365Preview]=useState("");
+ useEffect(()=>{
+   const storage=localGatewayStorage();
+   if(!storage)return;
+   try{
+     const saved=storage.getItem(gatewayKeyStorageName);
+     if(saved)setApiKey(saved);
+     setLocalKeyStorage(saved?"saved":"empty");
+   }catch{setLocalKeyStorage("unavailable");}
+ },[]);
  useEffect(()=>{
    let cancelled=false;
    async function boot(){
@@ -71,16 +88,43 @@ export default function Home(){
  useEffect(()=>{if(tab==="logs"&&backendOnline&&apiKey)void refreshLogs()},[tab,backendOnline,apiKey]);
  const current=ships.find(s=>s.acid===selected),ready=ships.filter(s=>s.status==="READY_FOR_DEDUCTION").length;
  function log(a:string,action:string,status="SUCCESS"){setLogs(p=>[{time:new Date().toLocaleString("ar-EG"),acid:a,action,status},...p].slice(0,200))}
+ function forgetGatewayKey(){
+   try{localGatewayStorage()?.removeItem(gatewayKeyStorageName);}
+   catch{setMsg("تعذر مسح المفتاح من تخزين المتصفح");return;}
+   setLocalKeyStorage("empty");setApiKey("");setConnection(initialConnection);setLogs([]);setD365Preview("");
+ }
+ function saveVerifiedGatewayKey(key:string){
+   try{
+     const storage=localGatewayStorage();
+     if(storage){storage.setItem(gatewayKeyStorageName,key);setLocalKeyStorage("saved");}
+   }catch{setMsg("تعذر حفظ المفتاح في هذا المتصفح. المفتاح متاح في الصفحة الحالية.");}
+ }
+ function forgetRejectedGatewayKey(key:string){
+   try{
+     const storage=localGatewayStorage();
+     if(storage?.getItem(gatewayKeyStorageName)===key){
+       storage.removeItem(gatewayKeyStorageName);setLocalKeyStorage("empty");
+     }
+   }catch{setLocalKeyStorage("unavailable");}
+ }
  async function testConnection(){
    const probe=normalizeAci(acid);
    const secret=apiKey.trim();
+   const simulation=backendOnline&&backendMode==="SIMULATION";
    if(!secret){setConnection({...initialConnection,state:"failed",detail:"أدخل مفتاح Gateway أولًا"});return;}
-   if(!validAci(probe)){setConnection({...initialConnection,state:"failed",detail:"أدخل رقم ACI تجريبيًا صالحًا (19 رقمًا)"});return;}
-   setApiKey(secret);setAcid(probe);setConnection({...initialConnection,state:"checking",detail:"جاري اختبار Gateway ومصدر نافذة وDynamics..."});
+   if(!simulation&&!validAci(probe)){setConnection({...initialConnection,state:"failed",detail:"أدخل رقم ACI تجريبيًا صالحًا (19 رقمًا)"});return;}
+   setApiKey(secret);setAcid(probe);setConnection({...initialConnection,state:"checking",detail:simulation?"جاري التحقق من مفتاح Gateway...":"جاري اختبار Gateway ومصدر نافذة وDynamics..."});
    try{
-     const r=await fetch("/api/v1/integration/connection-test?acid="+encodeURIComponent(probe),
+     const url=simulation?"/api/v1/integration/logs?take=1":"/api/v1/integration/connection-test?acid="+encodeURIComponent(probe);
+     const r=await fetch(url,
        {headers:{"X-Gateway-Api-Key":secret},cache:"no-store"});
      const d=await r.json().catch(()=>({}));
+     if(r.status===401)forgetRejectedGatewayKey(secret);
+     if(simulation&&r.ok&&d.success===true){
+       saveVerifiedGatewayKey(secret);
+       setConnection({...initialConnection,state:"passed",gateway:true,detail:"تم التحقق من مفتاح Gateway"});return;
+     }
+     if(d.gatewayAuthenticated===true)saveVerifiedGatewayKey(secret);
      if(r.ok&&d.gatewayAuthenticated===true){setBackendOnline(true);setBackendMode(d.mode||"MOCK");}
      const verified=r.ok&&d.success===true&&d.gatewayAuthenticated===true&&d.mockLookupVerified===true&&d.acid===probe;
      const dynamics:D365Check|undefined=d.d365;
@@ -204,10 +248,11 @@ export default function Home(){
    setWorkflowJson(JSON.stringify(sample,null,2));
  }
  async function runWorkflow(action:string,write=false){
-   if(backendMode!=="MOCK"||!apiKey){setMsg("شغل MOCK وأدخل مفتاح Gateway من الإعدادات");return}
+   const secret=apiKey.trim();
+   if(backendMode!=="MOCK"||!secret){setMsg("شغل MOCK وأدخل مفتاح Gateway من الإعدادات");return}
    const key=normalizeAci(workflowAci);
    if(!validAci(key)){setMsg("رقم ACI يجب أن يكون 19 رقمًا");return}
-   setWorkflowBusy(true);
+   setWorkflowBusy(true);setWorkflowResult("");
    try{
      let body:string|undefined;
      if(write){
@@ -216,8 +261,19 @@ export default function Home(){
        body=JSON.stringify(parsed);
      }
      const route=write?action:encodeURIComponent(key)+(action==="certificate"?"/certificate":"");
-     const r=await fetch("/api/v1/workflow/"+route,{method:write?"POST":"GET",headers:{"X-Gateway-Api-Key":apiKey,"Content-Type":"application/json"},body,cache:"no-store"});
-     const d=await r.json();setWorkflowResult(JSON.stringify({httpStatus:r.status,...d},null,2));
+     const r=await fetch("/api/v1/workflow/"+route,{method:write?"POST":"GET",headers:{"X-Gateway-Api-Key":secret,"Content-Type":"application/json"},body,cache:"no-store"});
+     const d=await r.json().catch(()=>null);
+     if(r.status===401){
+       forgetRejectedGatewayKey(secret);
+       setConnection({...initialConnection,state:"failed",detail:integrationError("",401)});
+       setWorkflowResult(JSON.stringify({httpStatus:401,error:"GATEWAY_UNAUTHORIZED"},null,2));
+       setMsg("مفتاح Gateway غير صحيح (HTTP 401). أدخل المفتاح الصحيح من إعدادات الربط.");return;
+     }
+     if(!d||typeof d!=="object"||Array.isArray(d)){
+       setWorkflowResult(JSON.stringify({httpStatus:r.status,error:"INVALID_WORKFLOW_RESPONSE"},null,2));
+       setMsg("استجابة غير صالحة من Gateway (HTTP "+r.status+")");return;
+     }
+     setWorkflowResult(JSON.stringify({...d,httpStatus:r.status},null,2));
      if(d.certificate){setCertificateNumber(d.certificate.certificateNumber);setCertificateRevision(d.certificate.revision);}
      setMsg(r.ok?"نجحت رسالة التكامل التجريبية؛ لا يوجد قيد أو تخصيم حقيقي":"رفضت الرسالة: "+(d.error||r.status));
    }catch(e){setMsg(e instanceof Error?e.message:"فشل الاتصال");}
@@ -246,10 +302,11 @@ export default function Home(){
  </div><div className="card"><h3>نتيجة التكامل وسجل الاعتمادات</h3><p className="muted">حالة HTTP والاستجابة من مصدر البيانات الخارجي.</p><pre dir="ltr" style={{fontSize:12,textAlign:"left",whiteSpace:"pre-wrap",wordBreak:"break-word",maxHeight:800,overflow:"auto"}}>{workflowResult||"—"}</pre></div>
  </div>}
  {tab==="logs"&&<div className="card"><h3>سجل عمليات المحاكي</h3><div className="table-wrap"><table><thead><tr><th>الوقت</th><th>ACID</th><th>العملية</th><th>النتيجة</th></tr></thead><tbody>{logs.map((e,i)=><tr key={i}><td>{e.time}</td><td>{e.acid}</td><td>{e.action}</td><td>{e.status}</td></tr>)}</tbody></table></div></div>}
- {tab==="settings"&&<div className="columns"><div className="card"><h3>حالة التكامل</h3><div className="statusrow">ASP.NET Core Backend <b>{backendOnline?"Connected":"Disconnected"}</b></div><p>مفتاح API الخاص ببيئة المحاكاة فقط (لا يتم حفظه في المتصفح)</p><input aria-label="Gateway API Key" dir="ltr" type="password" autoComplete="off" value={apiKey} disabled={connection.state==="checking"} onChange={e=>{setApiKey(e.target.value);setConnection(initialConnection)}} placeholder="X-Gateway-Api-Key" style={{width:"100%",padding:12,border:"1px solid #d7e3ec",borderRadius:7}}/>
+ {tab==="settings"&&<div className="columns"><div className="card"><h3>حالة التكامل</h3><div className="statusrow">ASP.NET Core Backend <b>{backendOnline?"Connected":"Disconnected"}</b></div><p>مفتاح Gateway الخاص ببيئة الاختبار</p><input aria-label="Gateway API Key" dir="ltr" type="password" autoComplete="off" value={apiKey} disabled={connection.state==="checking"} onChange={e=>{setApiKey(e.target.value);setConnection(initialConnection)}} placeholder="X-Gateway-Api-Key" style={{width:"100%",padding:12,border:"1px solid #d7e3ec",borderRadius:7}}/>
  <label htmlFor="connection-aci" style={{display:"block",marginTop:12}}>رقم ACI لاختبار الاتصال</label>
  <input id="connection-aci" dir="ltr" inputMode="numeric" value={acid} disabled={connection.state==="checking"} onChange={e=>{setAcid(e.target.value);setConnection(initialConnection)}} style={{width:"100%",padding:12,border:"1px solid #d7e3ec",borderRadius:7}}/>
  <div className="actions"><button className="primary" disabled={connection.state==="checking"} onClick={testConnection}>{connection.state==="checking"?"جاري التحقق...":"حفظ المفتاح واختبار الاتصال"}</button></div>
+ {localKeyStorage==="saved"&&<button className="outline" disabled={connection.state==="checking"} onClick={forgetGatewayKey}>مسح المفتاح المحفوظ</button>}
  <div role="status" data-testid="connection-status" style={{padding:12,marginTop:12,border:"1px solid #d7e3ec",borderRadius:8,color:connection.state==="passed"?"#166534":connection.state==="failed"?"#b91c1c":"inherit"}}>
  <strong>{connection.detail}</strong>
  <div className="statusrow">Gateway API Key <b>{connection.gateway?"Verified":"Not verified"}</b></div>
@@ -258,7 +315,7 @@ export default function Home(){
  {connection.d365?.error&&<p dir="ltr">{connection.d365.error}</p>}
  {connection.checkedAt&&<p>آخر تحقق: {new Date(connection.checkedAt).toLocaleString("ar-EG")}</p>}
  {connection.correlation&&<small dir="ltr">Correlation ID: {connection.correlation}</small>}
- </div><p className="muted">المفتاح محفوظ في ذاكرة الصفحة فقط؛ عند تحديث الصفحة أعد إدخاله. الاختبار لا يغير حالة الشحنة ولا ينفذ سدادًا أو تخصيمًا.</p><div className="statusrow">مصدر بيانات نافذة <b>{backendMode==="MOCK"?"Third-Party Mock API (Port 5090)":"Not Connected"}</b></div><div className="statusrow">Backend Mode <b>{backendMode}</b></div></div><div className="card"><h3>API Endpoints</h3><div className="endpoint">GET /api/v1/health</div><div className="endpoint">GET /api/v1/integration/connection-test?acid=...</div><div className="endpoint">GET /api/v1/shipments/4158478851991234001</div><div className="endpoint">POST /api/v1/simulator/import</div><div className="endpoint">POST /api/v1/simulator/status</div><div className="endpoint">POST /api/v1/integration/d365/preview</div>{backendMode==="MOCK"&&<div style={{marginTop:20}}>
+ </div><p className="muted">{localKeyStorage==="saved"?"المفتاح محفوظ في هذا المتصفح.":localKeyStorage==="empty"?"يمكن لهذا المتصفح تذكّر المفتاح بعد حفظه.":"المفتاح متاح في الصفحة الحالية."}</p><div className="statusrow">مصدر بيانات نافذة <b>{backendMode==="MOCK"?"Third-Party Mock API (Port 5090)":"Not Connected"}</b></div><div className="statusrow">Backend Mode <b>{backendMode}</b></div></div><div className="card"><h3>API Endpoints</h3><div className="endpoint">GET /api/v1/health</div><div className="endpoint">GET /api/v1/integration/connection-test?acid=...</div><div className="endpoint">GET /api/v1/shipments/4158478851991234001</div><div className="endpoint">POST /api/v1/simulator/import</div><div className="endpoint">POST /api/v1/simulator/status</div><div className="endpoint">POST /api/v1/integration/d365/preview</div>{backendMode==="MOCK"&&<div style={{marginTop:20}}>
  <h3>تكامل الشحنات التجريبية مع Dynamics</h3>
  <p className="muted">أرسل الشحنة التجريبية برقم ACI الحالي للتحقق منها في Dynamics المحلي، أو اعرض شكل رسالة JSON.</p>
  <label htmlFor="mock-legal-entity">Legal Entity</label>
