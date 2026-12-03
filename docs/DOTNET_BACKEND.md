@@ -94,7 +94,7 @@ D365__CustomServicePath=/api/services/YOUR_GROUP/YOUR_SERVICE/YOUR_OPERATION
 The .NET connector obtains an OAuth 2.0 token with `{D365 origin}/.default`, then POSTs `{ request: {acid, legalEntity, operation, shipment, correlationId} }`. This request shape is **proposed**, NOT an approved X++ service contract. Align it with the actual D365 operation parameter name, legal entity, validation and response schema before enabling D365. Accepting HTTP 200 alone is not proof of a financial deduction. The .NET sync result explicitly returns `deductionPerformed=false`.
 
 ## 8. Security / operational readiness
-- Do not expose test API keys or NAFEZA/D365 credentials in source control, frontend public environment variables or browser localStorage.
+- Keep NAFEZA and D365 credentials server-side. Keep credentials out of source control and frontend public environment variables. The loopback portal can remember the Gateway test key in localStorage.
 - LIVE requires JWT and HTTPS at the edge; configure network policies, secret vault, service accounts, logging controls, certificate validation and authorized callers.
 - Do not host .NET inside the Next.js Vercel static build. Run .NET on IIS, Azure App Service, container host or another supported HTTP service and point Vercel's server-side `DOTNET_BACKEND_URL` to its **publicly reachable HTTPS URL**.
 - Protect logs: correlation ID + error category only; no raw tokens or importer payloads. Configure retention and archival externally.

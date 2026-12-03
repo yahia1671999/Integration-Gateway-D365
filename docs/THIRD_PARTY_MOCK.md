@@ -1,7 +1,7 @@
 # Independent NAFEZA Third-Party Mock — Deployment and End-to-End Test
 **Document:** NAF-MOCK-001 • **Date:** 2026-12-01 • **Status:** Integration Test Only
 
-> The service in `third-party/MockNafeza.Api` is **a separate executable and separate data store** from `backend/IntegrationGateway.Api`. It is NOT the official NAFEZA system, does not contain real shipments and does not communicate with real Dynamics. Do not expose it to the public internet.
+> `MockNafeza.Api` is a separate executable and data store for fictional shipments. The local Dynamics development environment can read those shipments through `IntegrationGateway.Api`.
 
 ## Architecture
 
@@ -26,7 +26,7 @@ All three applications are independent processes. The mock service has its own s
 
 ## 1. Requirements
 - Windows PowerShell 7 or 5.1, Git
-- .NET 10 SDK
+- .NET 9 SDK for both API projects
 - Node.js 22 or compatible LTS
 - Three PowerShell windows, three ports: 5090, 5080, 3000
 
@@ -36,6 +36,8 @@ Clone the repository once:
 git clone https://github.com/yahia1671999/Integration-Gateway-D365.git
 cd Integration-Gateway-D365
 ```
+
+Open `backend/IntegrationGateway.sln` in Visual Studio to build both APIs. In Development, the projects also load their own ASP.NET Core User Secrets. The settings below use environment variables, which take precedence over User Secrets.
 
 ## 2. PowerShell window A — source system (Independent NAFEZA Mock)
 
@@ -73,7 +75,7 @@ $env:Nafeza__ApiToken="USE-YOUR-OWN-RANDOM-SECRET-AT-LEAST-20-CHARS"
 dotnet run --project backend/IntegrationGateway.Api/IntegrationGateway.Api.csproj --urls http://127.0.0.1:5080
 ```
 
-**MOCK mode rules:** HTTPS remote endpoints are supported; HTTP is allowed **only for loopback addresses**. LIVE mode is unchanged and still requires official HTTPS NAFEZA, Entra JWT and PostgreSQL. In MOCK mode, no actual Dynamics outbound request is allowed.
+**MOCK mode rules:** HTTPS remote endpoints are supported. HTTP is allowed only for loopback addresses. Dynamics can call the Gateway for the mock workflow. Gateway forwarding to a Dynamics custom service is available in LIVE mode with Entra JWT and PostgreSQL.
 
 Optional: use the PostgreSQL store with `Gateway__Persistence="Postgres"` and `ConnectionStrings__GatewayDatabase`. MOCK mode does **not** seed shipments inside Gateway storage; records arrive from HTTP lookups.
 

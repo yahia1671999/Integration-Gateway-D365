@@ -48,7 +48,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. In **إعدادات الربط**, enter the test API key from Terminal 1 for import/status writes; the key is kept only in memory in the UI, not stored in localStorage. The GET routes do not require the key in SIMULATION mode.
+Open http://localhost:3000. In **إعدادات الربط**, enter the test API key from Terminal 1 for import and status writes. The local portal remembers the key after you click **حفظ المفتاح واختبار الاتصال**. Use **مسح المفتاح المحفوظ** to remove it from the browser. GET routes in SIMULATION are available without a key, except the audit log.
 
 Test:
 
@@ -94,7 +94,7 @@ The NAFEZA official REST routes, authentication headers, payload schema and even
 
 ## Separate NAFEZA Third-Party Mock (Integration Test)
 
-A **separate .NET 10 application** and administration portal are now included under
+A **separate .NET 9 application** and administration portal are included under
 `third-party/MockNafeza.Api`. It runs on **port 5090**, has its own test data store,
 and is queried by Gateway through HTTP in `Gateway__Mode=MOCK`.
 The Gateway does not preload the mock shipments in MOCK mode. This proves the
@@ -108,4 +108,4 @@ Do not deploy mock data or demo API keys to production.
 
 ## Bidirectional customs workflow — MOCK only
 
-Read [Integration Technical Specification](docs/INTEGRATION_TECHNICAL_SPECIFICATION.md) for five integration points, DTOs, validation, error codes and UAT. The Gateway portal now has **التكامل في الاتجاهين** and the independent Mock portal can publish versioned customs certificates. Run Gateway in MOCK mode; install .NET 9 and .NET 10 SDKs. The mock stores acknowledgments and reported approvals, never actual D365 quota postings.
+Read [Integration Technical Specification](docs/INTEGRATION_TECHNICAL_SPECIFICATION.md) for the mock integration points, DTOs, validation and UAT. Both API projects are in `backend/IntegrationGateway.sln` and use .NET 9. The local Dynamics developer smoke test uses [IntegrationGatewayMockClient](d365/AxClass/IntegrationGatewayMockClient.xml) to read a fictional shipment through the Gateway in `MOCK` mode.

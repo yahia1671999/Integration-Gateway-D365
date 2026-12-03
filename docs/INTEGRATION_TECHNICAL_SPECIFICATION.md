@@ -20,7 +20,7 @@ The drawing specifies business directions, not the official NAFEZA technical int
 
 ## 2. Deployment and authentication
 
-Use the existing three terminals and setup in [THIRD_PARTY_MOCK.md](THIRD_PARTY_MOCK.md). Current project targets: **Gateway net9.0, MockNafeza net10.0**. Install both corresponding SDKs/runtimes. Existing configurations are preserved.
+Use the setup in [THIRD_PARTY_MOCK.md](THIRD_PARTY_MOCK.md). Both APIs target `net9.0`. For the local Dynamics development smoke test, add [IntegrationGatewayMockClient](../d365/AxClass/IntegrationGatewayMockClient.xml) to a development model and run its `main` method as a runnable class. It looks up the fictional ACI `4158478851991234001` through the Gateway on port `5080`. Successful lookups carry a `d365-` correlation ID in the Gateway audit log.
 
 - Mock source: http://127.0.0.1:5090, header `X-Mock-Api-Key`.
 - Gateway: http://127.0.0.1:5080, header `X-Gateway-Api-Key` for workflow routes.
@@ -166,7 +166,11 @@ Confirm approved source schema, credentials, secure transport, event/poll strate
 
 ## 9. Local connection verification (Portal v0.2.1)
 
-In the portal **إعدادات الربط**, enter the Gateway test API key (NOT the Mock API key), use an existing test ACI, then click **حفظ المفتاح واختبار الاتصال**. This is session-memory only; re-enter after refresh. Key edits invalidate the last result. No browser persistent storage is used.
+In the portal **إعدادات الربط**, enter the Gateway test API key, use an existing test ACI, then click **حفظ المفتاح واختبار الاتصال**. On a loopback address, the portal restores the saved test key after refresh. Use **مسح المفتاح المحفوظ** to remove it. Editing the key resets the last test result.
+
+For the local Dynamics 365 connection test, configure Gateway User Secrets with `D365:ConnectionTestEnabled=true`, the HTTPS environment origin in `D365:BaseUrl`, and `D365:TenantId`, `D365:ClientId`, and `D365:ClientSecret`. With that setting enabled, the same portal button also verifies an authenticated `GetUserSessionInfo` call to Dynamics. The response reports the result in `d365.status` and never includes the session data or token. Shipment forwarding and business operations use separate endpoints.
+
+For the local shipment round trip, deploy the `LocalNafezaShipmentService` and `LocalNafezaGateway` service group from `d365/`. In Development settings, set `D365:Enabled=true` and `D365:CustomServicePath=/api/services/LocalNafezaGateway/LocalNafezaShipmentService/validateShipment`. From the portal connection settings, use **إرسال شحنة تجريبية إلى Dynamics**. The keyed `POST /api/v1/integration/d365/mock-shipment` looks up the ACI in Mock NAFEZA, forwards the shipment JSON to the X++ service, and verifies the ACI returned by Dynamics. The X++ operation validates the request in memory and returns an acknowledgment.
 
 `GET /api/v1/integration/connection-test?acid=4158478851991234001` requires `X-Gateway-Api-Key`, MOCK mode and a valid 19-digit ACI. It uses the actual configured NAFEZA connector to fetch and validate the shipment, without caching it or modifying any workflow state. A 200 response contains `gatewayAuthenticated: true`, `mockLookupVerified: true`, `acid`, `mode`, `checkedAt`, `correlationId`. 401 means bad Gateway key; 502 with NAFEZA_UPSTREAM_401 means the Gateway's upstream Mock key is wrong; 404 may mean the sample shipment is missing; 504 means timeout. This is a point-in-time check, not live monitoring or proof of official NAFEZA/D365 connectivity. The frontend normalizes Arabic-Indic/Persian digits and pasted whitespace/directional marks before validating 19 ASCII digits.
 
