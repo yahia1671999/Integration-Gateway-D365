@@ -115,7 +115,7 @@ api.MapPost("/admin/reset", async Task<IResult> (MockShipmentStore store, Custom
         return Results.Json(new { success = false, error = "RESET_DISABLED" }, statusCode: 403);
     await store.ResetAsync(ct);
     await workflow.Reset(ct);
-    return Results.Ok(new { success = true, restoredSeed = 3 });
+    return Results.Ok(new { success = true, restoredSeed = (await store.ListAsync(ct)).Count });
 });
 
 app.Run();

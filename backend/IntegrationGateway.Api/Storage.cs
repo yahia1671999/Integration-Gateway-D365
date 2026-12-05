@@ -23,7 +23,7 @@ public static class DemoSeed
         var path = Path.Combine(AppContext.BaseDirectory, "Seed", "demo-shipments.json");
         var shipments = JsonSerializer.Deserialize<List<Shipment>>(File.ReadAllText(path), GatewayJson.Options)
             ?? throw new InvalidOperationException("Demo shipments are missing");
-        if (shipments.Count != 3 || shipments.Any(s => ShipmentRules.Validate(s).Count != 0))
+        if (shipments.Count != 6 || shipments.Select(s => s.Acid).Distinct().Count() != shipments.Count || shipments.Any(s => ShipmentRules.Validate(s).Count != 0))
             throw new InvalidOperationException("Invalid demo shipments");
         return shipments;
     }

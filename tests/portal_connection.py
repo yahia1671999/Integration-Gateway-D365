@@ -69,7 +69,7 @@ with sync_playwright() as pw:
                           if p.startswith("xl/") and p.endswith(".xml"))
             assert "taxRegistrationNumber" in xml and "010000001" in xml
         page.locator('input[type="file"]').set_input_files(file)
-        expect(page.get_by_text("معاينة 1 شحنة")).to_be_visible()
+        expect(page.get_by_text("معاينة 6 شحنة")).to_be_visible()
         expect(page.get_by_text("010000001", exact=True).first).to_be_visible()
     browser.close()
 print("PASS: browser connection key verification, invalid key rejection, ACI normalization and genuine lookup")
