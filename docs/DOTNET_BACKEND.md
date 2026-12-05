@@ -7,7 +7,7 @@ A standalone **ASP.NET Core 9 Web API** alongside Next.js frontend. The front en
 - `Domain.cs`: DTOs, 19-digit ACI regex, readiness rules and canonical JSON response.
 - `Storage.cs`: process-memory simulation store; optional PostgreSQL JSONB shipment records + audit log.
 - `Connectors.cs`: NAFEZA lookup adapter and D365 OAuth client-credentials adapter (disabled until official contracts).
-- `Seed/demo-shipments.json`: 3 synthetic 19-digit ACIs. Synthetic identities never represent valid government records.
+- `Seed/demo-shipments.json`: 6 synthetic 19-digit ACIs. Synthetic identities never represent valid government records.
 - `backend/Dockerfile`: container build; `.github/workflows/build.yml`: .NET + Next build and smoke test.
 
 **Important**: .NET does not execute a quota deduction. It only forwards information to D365 for its own business validation/posting.
