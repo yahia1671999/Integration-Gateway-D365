@@ -89,6 +89,7 @@
 | `UNDER_REVIEW` | تحت المراجعة | Valid non-ready state |
 | `NOT_READY` | غير جاهز للتخصيم | Default |
 | `READY_FOR_DEDUCTION` | جاهز للتخصيم | Requires non-blank declaration number + at least 1 item; API returns `deductionEnabled=true` |
+| `DEDUCTED` | تم التخصيم | Read-only terminal status derived in MOCK from accepted, persisted D365 deduction approval; `deductionEnabled=false`, `deductionCompleted=true` |
 
 - `DEDUCTED` is **not** accepted by the gateway's simulator status API. **Only Dynamics** may execute business-authorized deductions.
 - `shipment.acid` must satisfy the 19-digit simulation pattern. For Excel, preserve as **TEXT**.
@@ -148,6 +149,7 @@ The D365 connector currently *proposes* sending `{ "request": { "acid", "legalEn
 | `invoices` | `array` | One-element array with `number: string`, `value: decimal`, `currency: string` from shipment's flat invoice properties |
 | `declarationStatus` | `string` | Derived from `Shipment.Status` |
 | `deductionEnabled` | `bool` | `status == READY_FOR_DEDUCTION`; **not proof that deduction was posted** |
+| `deductionCompleted` | `bool` | `status == DEDUCTED`; in MOCK, accepted reported event only, not actual posting |
 | `forwarded` | `bool` | `true` on a successful D365 forwarding response |
 | `d365HttpStatus` | `int` | HTTP status received from D365 service |
 | `deductionPerformed` | `bool` | Always `false` on current Gateway D365 sync response |
