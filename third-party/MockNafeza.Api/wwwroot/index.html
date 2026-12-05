@@ -123,7 +123,7 @@ function show(s){
  "سبب الإيقاف: "+p.holdReason,"قرار Dynamics: "+(p.decision||"لم يصدر قرار"),
  "مرجع القرار: "+(p.decisionReference||"—"),"الخزينة: "+(p.treasuryReference||"—"),
  "المبلغ المطلوب: "+(p.amountDue??"—")+" "+(p.currency||""),
- "السداد: "+(p.paymentReference?p.paymentReference+" / "+p.paidAmount+" "+p.currency:"لم يتم السداد"),
+ "بيانات السداد: "+(p.paymentReference?p.paymentReference+" / "+p.paidAmount+" "+p.currency:"—"),
  "استئناف الجمارك: "+(p.customsResumeReference||"لم يتم التأكيد")].join("\n"):"لا توجد إجراءات رقابية على هذه الشحنة";
 }
 async function load(){
