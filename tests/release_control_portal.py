@@ -10,6 +10,8 @@ with sync_playwright() as pw:
     expect(filter.locator('option[value="AWAITING_PAYMENT"]')).to_have_count(0)
     filter.select_option("CUSTOMS_RELEASE_HOLD")
     expect(page.get_by_role("cell", name="9900000002026120504", exact=True)).to_be_visible()
+    for aci in ("9900000002026120507","9900000002026120508","9900000002026120509"):
+        expect(page.get_by_role("cell",name=aci,exact=True)).to_be_visible()
     expect(page.get_by_role("cell", name="9900000002026120506", exact=True)).to_have_count(0)
     expect(page.get_by_text("Synthetic pending review", exact=False)).to_be_visible()
     page.get_by_label("بحث الرقابة").fill("not-found")
