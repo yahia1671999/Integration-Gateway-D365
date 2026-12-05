@@ -182,3 +182,10 @@ NAFEZA mock shipment `taxRegistrationNumber` -> Gateway `Shipment.TaxRegistratio
 
 ### Shipment completion
 The existing workflow stage `DEDUCTION_APPROVED` now projects to terminal shipment status `DEDUCTED` (تم التخصيم). This is derived from the durable approval event, including historical approvals after restart, not a separate editable status field. The published certificate remains immutable. Both source and Gateway show completion; ready-for-deduction flags are false and further deduction approvals are rejected. Actual posting remains the responsibility of D365.
+
+### Customs release control / free-zone exception workflow
+1. NAFEZA publishes a temporary hold with ACI, reason, reference and time. Shipment status = CUSTOMS_RELEASE_HOLD. Gateway shows it on the dedicated release-control screen and maps releaseProcedure to D365.
+2. D365 reports the decision text/reference, treasury referral, assessed amount and currency. Shipment remains held, workflow stage AWAITING_FREE_ZONE_PAYMENT.
+3. After D365 treasury confirms settlement, send free-zone-payment with matching references and exact total/currency. Status = FREE_ZONE_PROCEDURES_COMPLETED. No cash posting occurs here. This does not substitute for customs approval or ordinary import payment.
+4. Customs separately confirms resume via the mock admin endpoint. Source's underlying pre-hold status is exposed again; if not ready, customs still needs to update readiness and publish the certificate. Original payment/certificate/discrepancy conditions still apply. Hold, decision and payment data remain available.
+5. Gateway release-control screen filters all monitored, temporarily held, awaiting payment, procedures completed, and resumed cases, with ACI/importer/reason search and links to detail and simulated D365 messages. One hold per ACI currently; real NAFEZA event contract and Dynamics treasury/decision tables require sign-off.
