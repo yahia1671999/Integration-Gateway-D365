@@ -4,6 +4,12 @@ namespace MockNafeza.Api;
 
 // Test-only contract. D365 remains owner of payment, quota, rationing and posting.
 // A successful receipt here means only that the mock accepted a reported event.
+public sealed record ReleaseHoldNotice(Guid MessageId, string Acid, string HoldReference, string HoldReason, DateTimeOffset HeldAt);
+public sealed record FreeZoneDecisionNotice(Guid MessageId, string Acid, string HoldReference, string DecisionReference,
+    string Decision, string TreasuryReference, decimal AmountDue, string Currency, DateTimeOffset DecidedAt);
+public sealed record FreeZonePaymentNotice(Guid MessageId, string Acid, string HoldReference, string DecisionReference,
+    string TreasuryReference, string PaymentReference, decimal PaidAmount, string Currency, DateTimeOffset PaidAt);
+public sealed record ReleaseResumeNotice(Guid MessageId, string Acid, string HoldReference, string CustomsResumeReference, DateTimeOffset ResumedAt);
 public sealed record PaymentApproval(Guid MessageId, string Acid, string LegalEntity,
     string ImportPermitNumber, string ImportDeclarationNumber, string PaymentReference,
     decimal PaidAmount, string Currency, DateTimeOffset ApprovedAt);
@@ -24,6 +30,11 @@ public sealed record StoredMessage(Guid MessageId, string Operation, string Acid
 public sealed class CustomsCase
 {
     public string Acid { get; set; } = "";
+    public ReleaseHoldNotice? ReleaseHold { get; set; }
+    public FreeZoneDecisionNotice? FreeZoneDecision { get; set; }
+    public FreeZonePaymentNotice? FreeZonePayment { get; set; }
+    public ReleaseResumeNotice? ReleaseResume { get; set; }
+    public bool ReleaseBlocked => ReleaseHold != null && ReleaseResume == null;
     public PaymentApproval? Payment { get; set; }
     public CertificatePublish? Certificate { get; set; }
     public MockShipment? CertificateSnapshot { get; set; }
@@ -31,6 +42,8 @@ public sealed class CustomsCase
     public DeductionApproval? Deduction { get; set; }
     public List<StoredMessage> Messages { get; set; } = [];
     public string Stage => Deduction != null ? "DEDUCTION_APPROVED" :
+        ReleaseBlocked ? (FreeZonePayment != null ? "FREE_ZONE_PROCEDURES_COMPLETED" :
+            FreeZoneDecision != null ? "AWAITING_FREE_ZONE_PAYMENT" : "CUSTOMS_RELEASE_HOLD") :
         Discrepancy != null ? "CORRECTION_REQUIRED" :
         Certificate != null ? "CERTIFICATE_PUBLISHED" :
         Payment != null ? "PAYMENT_APPROVED" : "AWAITING_PAYMENT_APPROVAL";
@@ -66,8 +79,19 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
     // altering the immutable published certificate or duplicating persisted state.
     private MockShipment WithDeductionStatus(MockShipment s)
     {
-        if (cases.TryGetValue(s.Acid, out var c) && c.Deduction != null)
-            s.Status = "DEDUCTED";
+        if (cases.TryGetValue(s.Acid, out var c))
+        {
+            if (c.ReleaseHold is { } hold)
+            {
+                var d = c.FreeZoneDecision;
+                var p = c.FreeZonePayment;
+                s.ReleaseProcedure = new(hold.HoldReference,hold.HoldReason,hold.HeldAt,
+                    d?.DecisionReference,d?.Decision,d?.TreasuryReference,d?.AmountDue,d?.Currency,d?.DecidedAt,
+                    p?.PaymentReference,p?.PaidAmount,p?.PaidAt,c.ReleaseResume?.CustomsResumeReference,c.ReleaseResume?.ResumedAt);
+            }
+            if (c.Deduction != null) s.Status = "DEDUCTED";
+            else if (c.ReleaseBlocked) s.Status = c.FreeZonePayment != null ? "FREE_ZONE_PROCEDURES_COMPLETED" : "CUSTOMS_RELEASE_HOLD";
+        }
         return s;
     }
     public async Task<IReadOnlyList<MockShipment>> ListShipments(CancellationToken ct)
@@ -93,6 +117,7 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
         {
             if (cases.TryGetValue(acid, out var c) && c.Deduction != null)
                 throw new WorkflowError(409,"DEDUCTION_ALREADY_APPROVED");
+            if (c?.ReleaseBlocked == true) throw new WorkflowError(409,"CUSTOMS_RELEASE_HOLD_ACTIVE");
             return await shipments.ChangeStatusAsync(acid,status,ct);
         }
         finally { mutex.Release(); }
@@ -104,6 +129,8 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
         {
             if (batch.Any(s=>cases.TryGetValue(s.Acid,out var c)&&c.Deduction!=null))
                 throw new WorkflowError(409,"DEDUCTION_ALREADY_APPROVED");
+            if (batch.Any(s=>cases.TryGetValue(s.Acid,out var c)&&c.ReleaseBlocked))
+                throw new WorkflowError(409,"CUSTOMS_RELEASE_HOLD_ACTIVE");
             return await shipments.ImportAsync(batch,ct);
         }
         finally { mutex.Release(); }
@@ -180,13 +207,49 @@ public static class CustomsWorkflowEndpoints
         api.MapGet("/workflow/{acid}", (string acid,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>{var c=await db.Get(acid,ct);return new {success=true,testOnly=true,
                 c.Acid,c.Stage,c.Payment,c.Certificate,c.Discrepancy,c.Deduction,
+                c.ReleaseHold,c.FreeZoneDecision,c.FreeZonePayment,c.ReleaseResume,c.ReleaseBlocked,
                 deductionCompleted=c.Deduction!=null,
                 messages=c.Messages.Select(m=>m.Receipt)};}));
         api.MapGet("/workflow/{acid}/certificate", (string acid,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>{var c=await db.Get(acid,ct);
                 Check(c.Certificate!=null&&c.CertificateSnapshot!=null,"CERTIFICATE_NOT_PUBLISHED",404);
                 Check(c.Discrepancy==null,"CORRECTION_REQUIRED",409);
+                Check(!c.ReleaseBlocked,"CUSTOMS_RELEASE_HOLD_ACTIVE",409);
                 return new {success=true,testOnly=true,certificate=c.Certificate,shipment=c.CertificateSnapshot};}));
+        api.MapPost("/admin/workflow/release-hold",(ReleaseHoldNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"CUSTOMS_RELEASE_HOLD",p,(c,s)=>{
+                Check(c.Deduction==null,"DEDUCTION_ALREADY_APPROVED",409);
+                Check(c.ReleaseHold==null,"RELEASE_HOLD_ALREADY_EXISTS",409);
+                Check(Has(p.HoldReference)&&Has(p.HoldReason,2000)&&Date(p.HeldAt),"INVALID_RELEASE_HOLD");
+                c.ReleaseHold=p;
+            },ct)));
+        api.MapPost("/workflow/free-zone-decision",(FreeZoneDecisionNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"FREE_ZONE_DECISION",p,(c,s)=>{
+                Check(c.ReleaseBlocked&&c.ReleaseHold!.HoldReference==p.HoldReference,"RELEASE_HOLD_REFERENCE_MISMATCH",409);
+                Check(c.FreeZoneDecision==null,"FREE_ZONE_DECISION_ALREADY_RECORDED",409);
+                Check(Has(p.DecisionReference)&&Has(p.Decision,2000)&&Has(p.TreasuryReference)&&
+                    p.AmountDue>=0&&Currency(p.Currency)&&Date(p.DecidedAt)&&p.DecidedAt>=c.ReleaseHold!.HeldAt,"INVALID_FREE_ZONE_DECISION");
+                c.FreeZoneDecision=p;
+            },ct)));
+        api.MapPost("/workflow/free-zone-payment",(FreeZonePaymentNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"FREE_ZONE_PAYMENT",p,(c,s)=>{
+                Check(c.ReleaseBlocked&&c.ReleaseHold!.HoldReference==p.HoldReference,"RELEASE_HOLD_REFERENCE_MISMATCH",409);
+                Check(c.FreeZoneDecision!=null,"FREE_ZONE_DECISION_REQUIRED",409);
+                Check(c.FreeZonePayment==null,"FREE_ZONE_PAYMENT_ALREADY_CONFIRMED",409);
+                var d=c.FreeZoneDecision!;
+                Check(d.DecisionReference==p.DecisionReference&&d.TreasuryReference==p.TreasuryReference,
+                    "FREE_ZONE_PAYMENT_REFERENCE_MISMATCH",409);
+                Check(Has(p.PaymentReference)&&p.PaidAmount==d.AmountDue&&p.Currency==d.Currency&&
+                    Date(p.PaidAt)&&p.PaidAt>=d.DecidedAt,"FREE_ZONE_PAYMENT_NOT_SETTLED",422);
+                c.FreeZonePayment=p;
+            },ct)));
+        api.MapPost("/admin/workflow/release-resume",(ReleaseResumeNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"CUSTOMS_RELEASE_RESUME",p,(c,s)=>{
+                Check(c.ReleaseBlocked&&c.ReleaseHold!.HoldReference==p.HoldReference,"RELEASE_HOLD_REFERENCE_MISMATCH",409);
+                Check(c.FreeZonePayment!=null,"FREE_ZONE_PAYMENT_REQUIRED",409);
+                Check(Has(p.CustomsResumeReference)&&Date(p.ResumedAt)&&p.ResumedAt>=c.FreeZonePayment!.PaidAt,"INVALID_RELEASE_RESUME");
+                c.ReleaseResume=p;
+            },ct)));
         api.MapPost("/workflow/payment-approval",(PaymentApproval p,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>await db.Apply(p.Acid,p.MessageId,"PAYMENT_APPROVAL",p,(c,s)=>{
                 Check(c.Payment==null,"PAYMENT_ALREADY_APPROVED",409);
@@ -196,6 +259,7 @@ public static class CustomsWorkflowEndpoints
             },ct)));
         api.MapPost("/admin/workflow/publish-certificate",(CertificatePublish p,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>await db.Apply(p.Acid,p.MessageId,"CERTIFICATE_PUBLICATION",p,(c,s)=>{
+                Check(!c.ReleaseBlocked,"CUSTOMS_RELEASE_HOLD_ACTIVE",409);
                 Check(c.Payment!=null,"PAYMENT_APPROVAL_REQUIRED",409);
                 Check(c.Deduction==null,"DEDUCTION_ALREADY_APPROVED",409);
                 Check(Has(p.CertificateNumber)&&Has(p.PreliminaryNumber)&&Has(p.InterestedParty)&&
@@ -223,6 +287,7 @@ public static class CustomsWorkflowEndpoints
         api.MapPost("/workflow/deduction-approval",(DeductionApproval p,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>await db.Apply(p.Acid,p.MessageId,"DEDUCTION_APPROVAL",p,(c,s)=>{
                 Check(c.Deduction==null,"DEDUCTION_ALREADY_APPROVED",409);
+                Check(!c.ReleaseBlocked,"CUSTOMS_RELEASE_HOLD_ACTIVE",409);
                 Check(c.Payment!=null&&c.Certificate!=null&&c.Discrepancy==null,"CERTIFICATE_NOT_ELIGIBLE",409);
                 Check(s.Status=="READY_FOR_DEDUCTION","SOURCE_CERTIFICATE_NOT_READY",409);
                 Check(c.Certificate!.CertificateNumber==p.CertificateNumber&&c.Certificate.Revision==p.Revision&&
