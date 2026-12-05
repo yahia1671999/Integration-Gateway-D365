@@ -100,7 +100,7 @@ api.MapPost("/admin/tax-registration", async Task<IResult> (MockTaxRegistrationC
     return Results.Ok(new { success=true,change.Acid,change.TaxRegistrationNumber });
 });
 
-api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, MockShipmentStore store, CancellationToken ct) =>
+api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, CustomsWorkflowStore workflow, CancellationToken ct) =>
 {
     var ships = body?.Shipments;
     if (ships is not { Count: > 0 and <= 100 })
@@ -108,11 +108,20 @@ api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, MockS
     if (ships.Any(x => x is null) ||
         ships.Select(x => x.Acid).Distinct(StringComparer.Ordinal).Count() != ships.Count)
         return Results.Conflict(new { success = false, error = "DUPLICATE_OR_NULL_SHIPMENT" });
+    if (ships.Any(x => x.Status == "DEDUCTED"))
+        return Results.Json(new { success = false, error = "DEDUCTION_APPROVAL_REQUIRED" }, statusCode:409);
     var errors = ships.SelectMany(MockValidation.Validate).Distinct().Take(20).ToList();
     if (errors.Count > 0)
         return Results.Json(new { success = false, error = "VALIDATION_FAILED", details = errors }, statusCode: 422);
-    var count = await store.ImportAsync(ships, ct);
-    return Results.Ok(new { success = true, imported = count, source = "THIRD_PARTY_MOCK" });
+    try
+    {
+        var count = await workflow.ImportSource(ships, ct);
+        return Results.Ok(new { success = true, imported = count, source = "THIRD_PARTY_MOCK" });
+    }
+    catch (WorkflowError ex)
+    {
+        return Results.Json(new { success = false, error = ex.Message }, statusCode: ex.Status);
+    }
 });
 
 api.MapPost("/admin/reset", async Task<IResult> (MockShipmentStore store, CustomsWorkflowStore workflow, IConfiguration cfg, CancellationToken ct) =>
