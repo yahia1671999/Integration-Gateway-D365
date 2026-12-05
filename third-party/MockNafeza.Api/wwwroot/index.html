@@ -28,6 +28,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 .summary{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.summary strong{color:#0b669d}
 .row{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.row > div{min-width:180px;flex:1}
 @media(max-width:650px){.cols{grid-template-columns:1fr}.shell{padding:14px}h1{font-size:19px}}
+.status-UNDER_REVIEW{background:#fff3c4;color:#725100}.status-READY_FOR_DEDUCTION{background:#e7f7ed;color:#17663f}.status-SHIPMENT_RECEIVED{background:#fce4e4;color:#a52323}
 </style>
 </head>
 <body>
@@ -50,7 +51,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 </section>
 <section class="panel">
  <h2>بيانات الشحنة وتعديل الحالة</h2>
- <div class="row"><div><label>رقم ACI</label><input id="aci" dir="ltr" placeholder="19 digits" maxlength="19"/></div><button id="lookup" type="button">استعلام</button><div><label for="status">الحالة الجديدة</label><select id="status"><option>NOT_READY</option><option>SHIPMENT_RECEIVED</option><option>UNDER_REVIEW</option><option>READY_FOR_DEDUCTION</option></select></div><button id="save" type="button">حفظ حالة الإقرار</button></div>
+ <div class="row"><div><label>رقم ACI</label><input id="aci" dir="ltr" placeholder="19 digits" maxlength="19"/></div><button id="lookup" type="button">استعلام</button><div><label for="status">الحالة الجديدة</label><select id="status"><option value="NOT_READY">غير جاهز</option><option value="SHIPMENT_RECEIVED">إعادة إرسال الشهادة الجمركية</option><option value="UNDER_REVIEW">تحت المراجعة</option><option value="READY_FOR_DEDUCTION">جاهز للتخصيم</option></select></div><button id="save" type="button">حفظ حالة الإقرار</button></div>
  <div class="row" style="margin-top:16px"><div><label for="taxRegistration">رقم التسجيل الضريبي (9 أرقام)</label><input id="taxRegistration" dir="ltr" inputmode="numeric" placeholder="010000001"/></div><button id="saveTaxRegistration" type="button">حفظ الرقم الضريبي للشحنة</button></div>
  <p class="muted">تعديل بيانات الاختبار في مصدر الشحنة فقط؛ لا يغير نسخة شهادة منشورة. أعد الاستعلام من Gateway.</p>
  <pre id="details">—</pre>
@@ -93,11 +94,12 @@ async function call(path,method="GET",payload){
   return body;
 }
 function td(tr,val){const e=document.createElement("td");e.textContent=val??"";tr.appendChild(e);return e}
+const statusLabels={NOT_READY:"غير جاهز",SHIPMENT_RECEIVED:"إعادة إرسال الشهادة الجمركية",UNDER_REVIEW:"تحت المراجعة",READY_FOR_DEDUCTION:"جاهز للتخصيم"};
 function render(list){
   cache=list;el("rows").replaceChildren();
   el("count").textContent=list.length+" شحنات";
   for(const s of list){
-    const tr=document.createElement("tr");td(tr,s.acid);td(tr,s.importerName);td(tr,s.commercialRegister);td(tr,s.taxRegistrationNumber||"غير متوفر");td(tr,s.billNumber);td(tr,s.status);
+    const tr=document.createElement("tr");td(tr,s.acid);td(tr,s.importerName);td(tr,s.commercialRegister);td(tr,s.taxRegistrationNumber||"غير متوفر");td(tr,s.billNumber);const status=td(tr,statusLabels[s.status]||s.status);status.className="status-"+s.status;
     const cell=td(tr,""),b=document.createElement("button");b.textContent="تفاصيل";b.className="outline";b.addEventListener("click",()=>show(s));cell.appendChild(b);el("rows").appendChild(tr)
   }
 }

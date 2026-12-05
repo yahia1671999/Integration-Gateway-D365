@@ -42,7 +42,7 @@ function integrationError(code:string,status:number):string {
  };
  return (labels[code]||(status===401?"مفتاح Gateway غير صحيح":code||"تعذر الاتصال"))+" (HTTP "+status+")";
 }
-const names:Record<string,string>={SHIPMENT_RECEIVED:"تم استقبال الشحنة",UNDER_REVIEW:"تحت المراجعة",NOT_READY:"غير جاهز للتخصيم",READY_FOR_DEDUCTION:"جاهز للتخصيم"};
+const names:Record<string,string>={SHIPMENT_RECEIVED:"إعادة إرسال الشهادة الجمركية",UNDER_REVIEW:"تحت المراجعة",NOT_READY:"غير جاهز للتخصيم",READY_FOR_DEDUCTION:"جاهز للتخصيم"};
 const columns=[["dashboard","لوحة التحكم"],["shipments","الشحنات والاستعلام"],["excel","محاكي Excel"],["status","حالات الإقرار"],["workflow","التكامل في الاتجاهين"],["logs","سجل العمليات"],["settings","إعدادات الربط"]] as const;
 const fileList=[["Shipments","الشحنات والبوليصة والمستورد والسجل التجاري والرقم الضريبي"],["Containers","الحاويات المرتبطة بالشحنة"],["Invoices","الفواتير والقيم والعملات"],["Declarations","الإقرارات والحالة والمنطقة"],["DeclarationItems","أصناف الشهادة الجمركية"]];
 export default function Home(){
@@ -85,6 +85,26 @@ export default function Home(){
    }
    void boot();return()=>{cancelled=true};
  },[]);
+ useEffect(()=>{
+   if(backendMode!=="MOCK")return;
+   let stopped=false;
+   let refreshing=false;
+   const controller=new AbortController();
+   async function updateShipments(){
+     if(refreshing||document.hidden)return;
+     refreshing=true;
+     try{
+       const response=await fetch("/api/v1/shipments",{cache:"no-store",signal:controller.signal});
+       if(response.ok){
+         const data=await response.json();
+         if(!stopped&&Array.isArray(data.shipments))setShips(data.shipments);
+       }
+     }catch{}finally{refreshing=false}
+   }
+   const timer=window.setInterval(updateShipments,15000);
+   window.addEventListener("focus",updateShipments);
+   return()=>{stopped=true;controller.abort();window.clearInterval(timer);window.removeEventListener("focus",updateShipments)};
+ },[backendMode]);
  useEffect(()=>{if(tab==="logs"&&backendOnline&&apiKey)void refreshLogs()},[tab,backendOnline,apiKey]);
  const current=ships.find(s=>s.acid===selected),ready=ships.filter(s=>s.status==="READY_FOR_DEDUCTION").length;
  function log(a:string,action:string,status="SUCCESS"){setLogs(p=>[{time:new Date().toLocaleString("ar-EG"),acid:a,action,status},...p].slice(0,200))}
@@ -283,7 +303,7 @@ export default function Home(){
    }catch(e){setMsg(e instanceof Error?e.message:"فشل الاتصال");}
    finally{setWorkflowBusy(false)}
  }
- const statusPill=(s:string)=><span className={"pill "+(s==="READY_FOR_DEDUCTION"?"ready":"")}>{names[s]||s}</span>;
+ const statusPill=(s:string)=><span className={"pill "+(s==="READY_FOR_DEDUCTION"?"ready":s==="UNDER_REVIEW"?"review":s==="SHIPMENT_RECEIVED"?"resend":"")}>{names[s]||s}</span>;
  const field=(k:string,v:unknown)=><div className="detail" key={k}><span>{k}</span><b>{String(v||"—")}</b></div>;
  const table=(list:Sh[])=><div className="table-wrap"><table><thead><tr><th>ACID</th><th>اسم المستورد</th><th>السجل التجاري</th><th>رقم التسجيل الضريبي</th><th>البوليصة</th><th>الفاتورة</th><th>الحالة</th><th>تفاصيل</th></tr></thead><tbody>{list.map(s=><tr key={s.acid}><td>{s.acid}</td><td>{s.importerName}</td><td>{s.commercialRegister}</td><td dir="ltr">{s.taxRegistrationNumber||"غير متوفر"}</td><td>{s.billNumber}</td><td>{s.invoiceValue} {s.currency}</td><td>{statusPill(s.status)}</td><td><button className="link" onClick={()=>{setSelected(s.acid);setTab("shipments");log(s.acid,"SHIPMENT_VIEW")}}>عرض ←</button></td></tr>)}</tbody></table></div>;
  return <div className="shell"><aside><h2>NAFEZA</h2><small>INTEGRATION GATEWAY</small><nav>{columns.map(([id,label])=><button key={id} className={tab===id?"active":""} onClick={()=>{setTab(id);setMsg("")}}>{label}</button>)}</nav><div style={{marginTop:50,fontSize:12}}>● .NET API Integration Mode</div></aside><main><header><span>الجهاز التنفيذي للمنطقة الحرة / Integration Gateway</span><strong>{backendMode==="MOCK"?"THIRD-PARTY MOCK":backendMode}</strong></header><div className="body"><div className="heading"><div><h1>{columns.find(x=>x[0]===tab)?.[1]}</h1><p>منصة ربط نافذة مع Dynamics 365 Finance & Operations</p></div><span className="badge">بيئة اختبار – بدون ربط حي</span></div>{msg&&<div className="notice">{msg}</div>}

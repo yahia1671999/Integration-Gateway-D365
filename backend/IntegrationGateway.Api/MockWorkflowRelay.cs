@@ -10,6 +10,19 @@ namespace IntegrationGateway.Api;
 // Actual NAFEZA and D365 contracts must be approved before enabling production.
 public sealed class MockWorkflowRelay(HttpClient http, IConfiguration config)
 {
+    public async Task<IReadOnlyList<Shipment>> ListShipmentsAsync(CancellationToken ct)
+    {
+        var (_, body) = await Relay("/api/v1/shipments", null, ct);
+        using var data = JsonDocument.Parse(body);
+        if (!data.RootElement.TryGetProperty("shipments", out var rows) || rows.ValueKind != JsonValueKind.Array)
+            throw new ConnectorContractException("INVALID_MOCK_RESPONSE");
+        var shipments = rows.Deserialize<List<Shipment>>(GatewayJson.Options);
+        if (shipments is null || shipments.Any(s => ShipmentRules.Validate(s).Count != 0)
+            || shipments.Select(s => s.Acid).Distinct(StringComparer.Ordinal).Count() != shipments.Count)
+            throw new ConnectorContractException("INVALID_MOCK_RESPONSE");
+        return shipments;
+    }
+
     public async Task<(int Status,string Body)> Relay(string route,JsonElement? body,CancellationToken ct)
     {
         if (!Uri.TryCreate(config["Nafeza:BaseUrl"],UriKind.Absolute,out var uri) ||
@@ -41,6 +54,18 @@ public static class MockWorkflowRoutes
     private static bool ValidAci(string? acid)=>acid!=null&&Regex.IsMatch(acid,@"\A[0-9]{19}\z");
     public static void MapMockWorkflow(this RouteGroupBuilder api,string mode)
     {
+        api.MapPost("/workflow/shipment-status",(JsonElement body,MockWorkflowRelay relay,IShipmentStore db,
+            IConfiguration cfg,HttpContext http,CancellationToken ct)=>
+        {
+            var request = body.ValueKind == JsonValueKind.Object ? body : default;
+            var acid = request.ValueKind == JsonValueKind.Object && request.TryGetProperty("acid", out var a)
+                && a.ValueKind == JsonValueKind.String ? a.GetString() : null;
+            var status = request.ValueKind == JsonValueKind.Object && request.TryGetProperty("status", out var s)
+                && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
+            if (status is not ("UNDER_REVIEW" or "SHIPMENT_RECEIVED"))
+                return Task.FromResult<IResult>(Results.BadRequest(new { success=false, error="INVALID_STATUS" }));
+            return Run(mode,cfg,http,db,relay,acid,"D365_SHIPMENT_STATUS","/api/v1/admin/status",body,ct,status);
+        });
         api.MapGet("/workflow/{acid}",(string acid,MockWorkflowRelay relay,IShipmentStore db,
             IConfiguration cfg,HttpContext http,CancellationToken ct)=>
             Run(mode,cfg,http,db,relay,acid,"WORKFLOW_STATUS","/api/v1/workflow/"+Uri.EscapeDataString(acid),null,ct));
@@ -63,7 +88,8 @@ public static class MockWorkflowRoutes
         }
     }
     private static async Task<IResult> Run(string mode,IConfiguration cfg,HttpContext http,IShipmentStore db,
-        MockWorkflowRelay relay,string? acid,string action,string route,JsonElement? body,CancellationToken ct)
+        MockWorkflowRelay relay,string? acid,string action,string route,JsonElement? body,CancellationToken ct,
+        string? shipmentStatus = null)
     {
         if(mode!="MOCK")return Results.Json(new {success=false,error="MOCK_MODE_REQUIRED"},statusCode:403);
         var expected=cfg["Gateway:ApiKey"];
@@ -82,6 +108,8 @@ public static class MockWorkflowRoutes
         try
         {
             var result=await relay.Relay(route,body,ct);
+            if(shipmentStatus is not null && result.Status is >=200 and <300)
+                await db.SetStatusAsync(acid!,shipmentStatus,ct);
             await Log(result.Status);
             return Results.Content(result.Body,"application/json",Encoding.UTF8,result.Status);
         }

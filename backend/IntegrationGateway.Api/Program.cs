@@ -150,8 +150,26 @@ endpoints.MapGet("/integration/connection-test", async Task<IResult> (
     }
 });
 
-endpoints.MapGet("/shipments", async (IShipmentStore db, CancellationToken ct) =>
-    Results.Ok(new { success = true, mode, shipments = await db.ListAsync(ct) }));
+endpoints.MapGet("/shipments", async (IShipmentStore db, MockWorkflowRelay relay, CancellationToken ct) =>
+{
+    if (mode != "MOCK")
+        return Results.Ok(new { success = true, mode, shipments = await db.ListAsync(ct) });
+
+    try
+    {
+        var shipments = await relay.ListShipmentsAsync(ct);
+        await db.UpsertAsync(shipments, ct);
+        return Results.Ok(new { success = true, mode, shipments });
+    }
+    catch (Exception ex) when (ex is ConnectorContractException or HttpRequestException or JsonException)
+    {
+        return Results.Json(new { success = false, error = "MOCK_UNAVAILABLE" }, statusCode: 502);
+    }
+    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+    {
+        return Results.Json(new { success = false, error = "EXTERNAL_SOURCE_TIMEOUT" }, statusCode: 504);
+    }
+});
 
 endpoints.MapGet("/shipments/{acid}", async Task<IResult> (
     string acid, IShipmentStore db, NafezaConnector nafeza, HttpContext http, CancellationToken ct) =>
