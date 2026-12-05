@@ -89,6 +89,8 @@
 | `UNDER_REVIEW` | تحت المراجعة | Valid non-ready state |
 | `NOT_READY` | غير جاهز للتخصيم | Default |
 | `READY_FOR_DEDUCTION` | جاهز للتخصيم | Requires non-blank declaration number + at least 1 item; API returns `deductionEnabled=true` |
+| `CUSTOMS_RELEASE_HOLD` | إيقاف مؤقت من الإفراج الجمركي | Source hold reason required; includes awaiting decision and awaiting treasury payment stages |
+| `FREE_ZONE_PROCEDURES_COMPLETED` | تم اتخاذ إجراءات المنطقة الحرة | Accepted D365 decision and matching settled treasury payment; not customs release; deduction remains disabled until customs resumes |
 | `DEDUCTED` | تم التخصيم | Read-only terminal status derived in MOCK from accepted, persisted D365 deduction approval; `deductionEnabled=false`, `deductionCompleted=true` |
 
 - `DEDUCTED` is **not** accepted by the gateway's simulator status API. **Only Dynamics** may execute business-authorized deductions.
@@ -244,3 +246,17 @@ Production normalization/migrations and searchable per-line item indexes are **n
 - Sample values: `backend/IntegrationGateway.Api/Seed/demo-shipments.json`
 - OpenAPI: `docs/openapi.yaml`
 - Endpoints: `docs/API_ENDPOINTS.md`
+
+### releaseProcedure object (MOCK projection)
+| JSON field | Type | Owner / meaning |
+|---|---|---|
+| holdReference, holdReason | string | NAFEZA hold reference and mandatory reason |
+| heldAt | datetime offset | NAFEZA hold time |
+| decisionReference, decision | string or null | D365 approved decision reference and text |
+| treasuryReference | string or null | D365 treasury referral |
+| amountDue, paidAmount | decimal or null | D365 assessed and settled amount; no calculation by Gateway |
+| currency | string or null | 3 uppercase ISO-style characters; same in decision and payment |
+| decidedAt, paidAt | datetime offset or null | D365 timestamps, chronological |
+| paymentReference | string or null | D365 confirmed receipt |
+| customsResumeReference, customsResumedAt | string / datetime offset or null | NAFEZA confirms resumption only after settlement |
+The projected object survives restart via the mock workflow file. Gateway list, lookup, declarations and D365 mapping preview carry the same object. Manual status and shipment imports cannot fabricate a procedure. One hold cycle per ACI in this MVP. No real customs release or financial posting.

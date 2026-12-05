@@ -73,7 +73,7 @@ public static class MockWorkflowRoutes
             IConfiguration cfg,HttpContext http,CancellationToken ct)=>
             Run(mode,cfg,http,db,relay,acid,"CERTIFICATE_LOOKUP","/api/v1/workflow/"+Uri.EscapeDataString(acid)+"/certificate",null,ct));
         foreach(var pair in new[] {("payment-approval","PAYMENT_APPROVAL"),("discrepancies","DISCREPANCY"),
-            ("deduction-approval","DEDUCTION_APPROVAL")})
+            ("deduction-approval","DEDUCTION_APPROVAL"),("free-zone-decision","FREE_ZONE_DECISION"),("free-zone-payment","FREE_ZONE_PAYMENT")})
         {
             var route=pair.Item1;
             var action=pair.Item2;

@@ -209,14 +209,18 @@ endpoints.MapGet("/shipments/{acid}", async Task<IResult> (
     }
 });
 
-endpoints.MapGet("/declarations/{id}", async Task<IResult> (string id, IShipmentStore db, CancellationToken ct) =>
+endpoints.MapGet("/declarations/{id}", async Task<IResult> (string id, IShipmentStore db, MockWorkflowRelay relay, CancellationToken ct) =>
 {
-    var item = (await db.ListAsync(ct)).FirstOrDefault(s => s.DeclarationNumber == id);
+    IReadOnlyList<Shipment> rows;
+    try { rows = mode == "MOCK" ? await relay.ListShipmentsAsync(ct) : await db.ListAsync(ct); }
+    catch (Exception ex) when (ex is ConnectorContractException or HttpRequestException or JsonException)
+    { return Results.Json(new { success=false,error="MOCK_UNAVAILABLE" },statusCode:502); }
+    var item = rows.FirstOrDefault(s => s.DeclarationNumber == id);
     return item is null
         ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
         : Results.Ok(new { success = true, item.Acid, item.DeclarationNumber, item.Status,
             item.ImporterName, item.CommercialRegister, item.TaxRegistrationNumber,
-            item.Area, item.Declarant, item.Containers, item.Items,
+            item.Area, item.Declarant, item.Containers, item.Items, item.ReleaseProcedure,
             deductionEnabled = item.Status == "READY_FOR_DEDUCTION", deductionCompleted = item.Status == "DEDUCTED" });
 });
 
@@ -230,6 +234,8 @@ endpoints.MapPost("/simulator/import", async Task<IResult> (
         return Results.BadRequest(new { error = "IMPORT_SIZE_INVALID", allowed = "1..100" });
     if (items.Select(x => x?.Acid).Distinct().Count() != items.Count)
         return Results.Conflict(new { error = "DUPLICATE_ACID_IN_BATCH" });
+    if (items.Any(s => s?.ReleaseProcedure != null || s?.Status is "CUSTOMS_RELEASE_HOLD" or "FREE_ZONE_PROCEDURES_COMPLETED"))
+        return Results.Conflict(new { error = "RELEASE_WORKFLOW_REQUIRED" });
     if (items.Any(s => s?.Status == "DEDUCTED"))
         return Results.Conflict(new { error = "DEDUCTION_APPROVAL_REQUIRED" });
     var issues = items.SelectMany(s => ShipmentRules.Validate(s)).Distinct().Take(25).ToArray();
@@ -270,7 +276,7 @@ var auditEndpoint = endpoints.MapGet("/integration/logs", async Task<IResult> (
 // Test-only D365 mapping preview: shows the proposed X++ payload but never forwards it.
 // Requires the configured Gateway demo key and a previously looked-up shipment.
 endpoints.MapPost("/integration/d365/preview", async Task<IResult> (
-    D365SyncRequest request, IShipmentStore db, IConfiguration c, HttpContext http, CancellationToken ct) =>
+    D365SyncRequest request, IShipmentStore db, NafezaConnector nafeza, IConfiguration c, HttpContext http, CancellationToken ct) =>
 {
     if (mode == "LIVE") return Results.Json(new { error = "PREVIEW_DISABLED_IN_LIVE" }, statusCode: 403);
     if (RequireDemoKey(http, c) is { } denied) return denied;
@@ -280,7 +286,10 @@ endpoints.MapPost("/integration/d365/preview", async Task<IResult> (
         return Results.BadRequest(new { error = "UNSUPPORTED_OPERATION" });
     if (!System.Text.RegularExpressions.Regex.IsMatch(request.LegalEntity ?? "", "^[A-Za-z0-9]{1,8}$"))
         return Results.BadRequest(new { error = "INVALID_LEGAL_ENTITY" });
-    var shipment = await db.FindAsync(request.Acid, ct);
+    Shipment? shipment;
+    try { shipment = mode == "MOCK" ? await nafeza.LookupAsync(request.Acid,ct) : await db.FindAsync(request.Acid, ct); }
+    catch (ConnectorContractException ex) { return Results.Json(new {error=ex.Message},statusCode:ex.Message=="NAFEZA_ACI_NOT_FOUND"?404:502); }
+    catch (HttpRequestException) { return Results.Json(new {error="EXTERNAL_SOURCE_UNAVAILABLE"},statusCode:502); }
     if (shipment is null) return Results.NotFound(new { error = "SHIPMENT_NOT_CACHED" });
     if (request.Operation == "DECLARATION_READY" && shipment.Status != "READY_FOR_DEDUCTION")
         return Results.Conflict(new { error = "NOT_READY_FOR_DEDUCTION" });

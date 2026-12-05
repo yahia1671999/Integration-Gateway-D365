@@ -28,7 +28,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 .summary{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.summary strong{color:#0b669d}
 .row{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.row > div{min-width:180px;flex:1}
 @media(max-width:650px){.cols{grid-template-columns:1fr}.shell{padding:14px}h1{font-size:19px}}
-.status-DEDUCTED{background:#d5e8ff;color:#174984;font-weight:bold}.status-UNDER_REVIEW{background:#fff3c4;color:#725100}.status-READY_FOR_DEDUCTION{background:#e7f7ed;color:#17663f}.status-SHIPMENT_RECEIVED{background:#fce4e4;color:#a52323}
+.status-CUSTOMS_RELEASE_HOLD{background:#fee2e2;color:#991b1b;font-weight:bold}.status-FREE_ZONE_PROCEDURES_COMPLETED{background:#e0e7ff;color:#3730a3;font-weight:bold}.status-DEDUCTED{background:#d5e8ff;color:#174984;font-weight:bold}.status-UNDER_REVIEW{background:#fff3c4;color:#725100}.status-READY_FOR_DEDUCTION{background:#e7f7ed;color:#17663f}.status-SHIPMENT_RECEIVED{background:#fce4e4;color:#a52323}
 </style>
 </head>
 <body>
@@ -51,10 +51,17 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 </section>
 <section class="panel">
  <h2>بيانات الشحنة وتعديل الحالة</h2>
- <div class="row"><div><label>رقم ACI</label><input id="aci" dir="ltr" placeholder="19 digits" maxlength="19"/></div><button id="lookup" type="button">استعلام</button><div><label for="status">الحالة الجديدة</label><select id="status"><option value="NOT_READY">غير جاهز</option><option value="SHIPMENT_RECEIVED">إعادة إرسال الشهادة الجمركية</option><option value="UNDER_REVIEW">تحت المراجعة</option><option value="READY_FOR_DEDUCTION">جاهز للتخصيم</option><option value="DEDUCTED" disabled>تم التخصيم (بعد الاعتماد)</option></select></div><button id="save" type="button">حفظ حالة الإقرار</button></div>
+ <div class="row"><div><label>رقم ACI</label><input id="aci" dir="ltr" placeholder="19 digits" maxlength="19"/></div><button id="lookup" type="button">استعلام</button><div><label for="status">الحالة الجديدة</label><select id="status"><option value="NOT_READY">غير جاهز</option><option value="SHIPMENT_RECEIVED">إعادة إرسال الشهادة الجمركية</option><option value="UNDER_REVIEW">تحت المراجعة</option><option value="READY_FOR_DEDUCTION">جاهز للتخصيم</option><option value="CUSTOMS_RELEASE_HOLD" disabled>إيقاف مؤقت من الإفراج الجمركي</option><option value="FREE_ZONE_PROCEDURES_COMPLETED" disabled>تم اتخاذ إجراءات المنطقة الحرة</option><option value="DEDUCTED" disabled>تم التخصيم (بعد الاعتماد)</option></select></div><button id="save" type="button">حفظ حالة الإقرار</button></div>
  <div class="row" style="margin-top:16px"><div><label for="taxRegistration">رقم التسجيل الضريبي (9 أرقام)</label><input id="taxRegistration" dir="ltr" inputmode="numeric" placeholder="010000001"/></div><button id="saveTaxRegistration" type="button">حفظ الرقم الضريبي للشحنة</button></div>
  <p class="muted">تعديل بيانات الاختبار في مصدر الشحنة فقط؛ لا يغير نسخة شهادة منشورة. أعد الاستعلام من Gateway.</p>
  <pre id="details">—</pre>
+</section>
+<section class="panel">
+ <h2>الرقابة على الإفراج الجمركي</h2>
+ <p class="muted">حدد الشحنة في الأعلى. سبب الإيقاف إلزامي، ويصدر القرار والسداد من Dynamics عبر Gateway. بعد السداد تظل الجمارك مسؤولة عن استئناف الإجراءات.</p>
+ <div class="row"><div><label for="holdRef">مرجع الإيقاف</label><input id="holdRef" placeholder="SIM-HOLD-001"/></div><div><label for="holdReason">سبب الإيقاف المؤقت</label><input id="holdReason" maxlength="2000"/></div><button id="releaseHold" type="button">إيقاف مؤقت من الإفراج الجمركي</button></div>
+ <div class="row" style="margin-top:12px"><div><label for="resumeRef">مرجع استئناف الإجراءات من الجمارك</label><input id="resumeRef" placeholder="SIM-RESUME-001"/></div><button id="releaseResume" type="button">تأكيد استئناف الإجراءات الجمركية</button></div>
+ <p id="releaseSummary" style="white-space:pre-wrap" aria-live="polite">—</p>
 </section>
 <section class="panel">
  <h2>دورة الشهادة الجمركية والاعتمادات الواردة</h2>
@@ -94,7 +101,7 @@ async function call(path,method="GET",payload){
   return body;
 }
 function td(tr,val){const e=document.createElement("td");e.textContent=val??"";tr.appendChild(e);return e}
-const statusLabels={NOT_READY:"غير جاهز",SHIPMENT_RECEIVED:"إعادة إرسال الشهادة الجمركية",UNDER_REVIEW:"تحت المراجعة",READY_FOR_DEDUCTION:"جاهز للتخصيم",DEDUCTED:"تم التخصيم"};
+const statusLabels={NOT_READY:"غير جاهز",SHIPMENT_RECEIVED:"إعادة إرسال الشهادة الجمركية",UNDER_REVIEW:"تحت المراجعة",READY_FOR_DEDUCTION:"جاهز للتخصيم",DEDUCTED:"تم التخصيم",CUSTOMS_RELEASE_HOLD:"إيقاف مؤقت من الإفراج الجمركي",FREE_ZONE_PROCEDURES_COMPLETED:"تم اتخاذ إجراءات المنطقة الحرة"};
 function render(list){
   cache=list;el("rows").replaceChildren();
   el("count").textContent=list.length+" شحنات";
@@ -103,13 +110,29 @@ function render(list){
     const cell=td(tr,""),b=document.createElement("button");b.textContent="تفاصيل";b.className="outline";b.addEventListener("click",()=>show(s));cell.appendChild(b);el("rows").appendChild(tr)
   }
 }
-function show(s){el("aci").value=s.acid;el("status").value=s.status;el("status").disabled=s.status==="DEDUCTED";el("save").disabled=s.status==="DEDUCTED";el("taxRegistration").value=s.taxRegistrationNumber||"";el("details").textContent=JSON.stringify(s,null,2)}
+function show(s){
+ el("aci").value=s.acid;el("status").value=s.status;
+ const locked=["DEDUCTED","CUSTOMS_RELEASE_HOLD","FREE_ZONE_PROCEDURES_COMPLETED"].includes(s.status);
+ el("status").disabled=locked;el("save").disabled=locked;
+ el("taxRegistration").value=s.taxRegistrationNumber||"";el("details").textContent=JSON.stringify(s,null,2);
+ const p=s.releaseProcedure;
+ el("holdRef").value=p?.holdReference||"";el("holdReason").value=p?.holdReason||"";el("resumeRef").value=p?.customsResumeReference||"";
+ el("releaseHold").disabled=!!p||s.status==="DEDUCTED";
+ el("releaseResume").disabled=s.status!=="FREE_ZONE_PROCEDURES_COMPLETED";
+ el("releaseSummary").textContent=p?[
+ "سبب الإيقاف: "+p.holdReason,"قرار Dynamics: "+(p.decision||"لم يصدر قرار"),
+ "مرجع القرار: "+(p.decisionReference||"—"),"الخزينة: "+(p.treasuryReference||"—"),
+ "المبلغ المطلوب: "+(p.amountDue??"—")+" "+(p.currency||""),
+ "السداد: "+(p.paymentReference?p.paymentReference+" / "+p.paidAmount+" "+p.currency:"لم يتم السداد"),
+ "استئناف الجمارك: "+(p.customsResumeReference||"لم يتم التأكيد")].join("\n"):"لا توجد إجراءات رقابية على هذه الشحنة";
+}
 async function load(){
   try{const x=await call("/shipments");render(x.shipments||[]);message("تم الاتصال بمصدر بيانات النافذة التجريبي",true)}
   catch(e){if(el("secret").value)message("فشل تحميل البيانات: "+e.message,false)}
 }
 el("connect").addEventListener("click",load);
-el("aci").addEventListener("input",()=>{el("status").disabled=false;el("save").disabled=false;el("status").value="NOT_READY"});
+el("aci").addEventListener("input",()=>{el("status").disabled=false;el("save").disabled=false;el("status").value="NOT_READY";el("holdRef").value="";el("holdReason").value="";el("resumeRef").value="";el("releaseSummary").textContent="—";el("releaseHold").disabled=false;el("releaseResume").disabled=true});
+el("releaseResume").disabled=true;
 el("lookup").addEventListener("click",async()=>{
  try{const s=await call("/shipments/"+encodeURIComponent(el("aci").value.trim()));show(s);message("تم استرجاع الشحنة من Third-Party API",true)}catch(e){}
 });
@@ -119,6 +142,13 @@ el("save").addEventListener("click",async()=>{
   message("تم تحديث حالة "+s.acid+" في مصدر البيانات الخارجي. أعد الاستعلام من Gateway لتحديث نسخته.",true);await load();
  }catch(e){}
 });
+async function submitRelease(action,payload){
+ const acid=el("aci").value.trim();
+ if(!/^[0-9]{19}$/.test(acid)){message("حدد ACI صالحًا",false);return}
+ try{await call("/admin/workflow/"+action,"POST",{messageId:crypto.randomUUID(),acid,...payload});await load();show(await call("/shipments/"+encodeURIComponent(acid)));message("تم تسجيل الإجراء الرقابي التجريبي",true)}catch(e){}
+}
+el("releaseHold").addEventListener("click",()=>submitRelease("release-hold",{holdReference:el("holdRef").value.trim(),holdReason:el("holdReason").value.trim(),heldAt:new Date().toISOString()}));
+el("releaseResume").addEventListener("click",()=>submitRelease("release-resume",{holdReference:el("holdRef").value.trim(),customsResumeReference:el("resumeRef").value.trim(),resumedAt:new Date().toISOString()}));
 el("saveTaxRegistration").addEventListener("click",async()=>{
  const acid=el("aci").value.trim();
  const tax=el("taxRegistration").value.replace(/[\s-]/g,"").replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0));

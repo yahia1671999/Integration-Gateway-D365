@@ -64,7 +64,8 @@ paths:
                 type: object
                 additionalProperties: true
                 properties:
-                  declarationStatus: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION, DEDUCTED]}
+                  declarationStatus: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION, DEDUCTED, CUSTOMS_RELEASE_HOLD, FREE_ZONE_PROCEDURES_COMPLETED]}
+                  releaseProcedure: {$ref: '#/components/schemas/ReleaseProcedure'}
                   deductionEnabled: {type: boolean}
                   deductionCompleted: {type: boolean, description: In MOCK indicates accepted reported approval only}
                   taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001'}
@@ -162,6 +163,60 @@ paths:
         '409': {description: LIVE mode required or customs status not ready}
         '502': {description: D365 connector error}
         '503': {description: D365 not configured}
+  /workflow/free-zone-decision:
+    post:
+      summary: MOCK-only D365 reported free-zone-decision
+      security: [{SimApiKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messageId, acid, holdReference, decisionReference, decision, treasuryReference, amountDue, currency, decidedAt]
+              properties:
+                messageId: {type: string, format: uuid}
+                acid: {type: string, pattern: '^[0-9]{19}$'}
+                holdReference: {type: string}
+                decisionReference: {type: string}
+                decision: {type: string, maxLength: 2000}
+                treasuryReference: {type: string}
+                amountDue: {type: number, minimum: 0}
+                currency: {type: string, pattern: '^[A-Z]{3}$'}
+                decidedAt: {type: string, format: date-time}
+      responses:
+        '200': {description: Accepted workflow receipt}
+        '401': {description: Invalid API key}
+        '403': {description: MOCK required}
+        '409': {description: Invalid workflow transition or reference}
+        '422': {description: Invalid payload or unsettled amount}
+  /workflow/free-zone-payment:
+    post:
+      summary: MOCK-only D365 reported free-zone-payment
+      security: [{SimApiKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messageId, acid, holdReference, decisionReference, treasuryReference, paymentReference, paidAmount, currency, paidAt]
+              properties:
+                messageId: {type: string, format: uuid}
+                acid: {type: string, pattern: '^[0-9]{19}$'}
+                holdReference: {type: string}
+                decisionReference: {type: string}
+                treasuryReference: {type: string}
+                paymentReference: {type: string}
+                paidAmount: {type: number, minimum: 0}
+                currency: {type: string, pattern: '^[A-Z]{3}$'}
+                paidAt: {type: string, format: date-time}
+      responses:
+        '200': {description: Accepted workflow receipt}
+        '401': {description: Invalid API key}
+        '403': {description: MOCK required}
+        '409': {description: Invalid workflow transition or reference}
+        '422': {description: Invalid payload or unsettled amount}
 components:
   securitySchemes:
     SimApiKey:
@@ -174,6 +229,25 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    ReleaseProcedure:
+      type: object
+      nullable: true
+      required: [holdReference, holdReason, heldAt]
+      properties:
+        holdReference: {type: string}
+        holdReason: {type: string}
+        heldAt: {type: string, format: date-time}
+        decisionReference: {type: string, nullable: true}
+        decision: {type: string, nullable: true}
+        treasuryReference: {type: string, nullable: true}
+        amountDue: {type: number, nullable: true}
+        currency: {type: string, nullable: true}
+        decidedAt: {type: string, format: date-time, nullable: true}
+        paymentReference: {type: string, nullable: true}
+        paidAmount: {type: number, nullable: true}
+        paidAt: {type: string, format: date-time, nullable: true}
+        customsResumeReference: {type: string, nullable: true}
+        customsResumedAt: {type: string, format: date-time, nullable: true}
     Shipment:
       type: object
       required: [acid, importerName, commercialRegister, billNumber, status, containers, items]
@@ -209,7 +283,8 @@ components:
         workstation: {type: string}
         customsFee: {type: number}
         declaredValue: {type: number}
-        status: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION, DEDUCTED]}
+        status: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION, DEDUCTED, CUSTOMS_RELEASE_HOLD, FREE_ZONE_PROCEDURES_COMPLETED]}
+        releaseProcedure: {$ref: '#/components/schemas/ReleaseProcedure'}
         items:
           type: array
           items:
