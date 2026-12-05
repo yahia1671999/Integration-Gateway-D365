@@ -65,11 +65,11 @@ jobs:
           curl -fsS http://127.0.0.1:5080/api/v1/health | grep 'thirdPartyMockMode' >/dev/null
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5090/api/v1/shipments)" = "401"
           curl -fsS -H 'X-Mock-Api-Key: ci-mock-api-key-very-long-123456789' http://127.0.0.1:5090/api/v1/shipments/4158478851991234001 | grep 'NOT_READY' >/dev/null
-          curl -fsS -H "X-Mock-Api-Key: $Mock__ApiKey" http://127.0.0.1:5090/api/v1/shipments | python3 -c 'import json,sys; rows=json.load(sys.stdin)["shipments"]; assert len(rows)==6; assert next(x for x in rows if x["acid"]=="2300641321991235002")["customsFee"]==28765'
+          curl -fsS -H "X-Mock-Api-Key: $Mock__ApiKey" http://127.0.0.1:5090/api/v1/shipments | python3 -c 'import json,sys; rows=json.load(sys.stdin)["shipments"]; assert len(rows)==9; assert next(x for x in rows if x["acid"]=="2300641321991235002")["customsFee"]==28765'
           # Current MOCK list fetches and caches the independent upstream inventory.
-          curl -fsS http://127.0.0.1:5080/api/v1/shipments | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["shipments"])==6'
+          curl -fsS http://127.0.0.1:5080/api/v1/shipments | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["shipments"])==9'
           curl -fsS http://127.0.0.1:5080/api/v1/shipments/4158478851991234001 | grep 'NOT_READY' >/dev/null
-          curl -fsS http://127.0.0.1:5080/api/v1/shipments | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["shipments"])==6'
+          curl -fsS http://127.0.0.1:5080/api/v1/shipments | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["shipments"])==9'
           curl -fsS -H 'X-Mock-Api-Key: ci-mock-api-key-very-long-123456789' -H 'Content-Type: application/json' \
             -d '{"acid":"4158478851991234001","status":"READY_FOR_DEDUCTION"}' \
             http://127.0.0.1:5090/api/v1/admin/status | grep 'READY_FOR_DEDUCTION' >/dev/null
