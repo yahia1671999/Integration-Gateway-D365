@@ -5,10 +5,14 @@ namespace MockNafeza.Api;
 // Test-only contract. D365 remains owner of payment, quota, rationing and posting.
 // A successful receipt here means only that the mock accepted a reported event.
 public sealed record ReleaseHoldNotice(Guid MessageId, string Acid, string HoldReference, string HoldReason, DateTimeOffset HeldAt);
+// Legacy persisted fixture types: retained only to read prior local cases, never exposed or accepted by the API.
 public sealed record FreeZoneDecisionNotice(Guid MessageId, string Acid, string HoldReference, string DecisionReference,
     string Decision, string TreasuryReference, decimal AmountDue, string Currency, DateTimeOffset DecidedAt);
 public sealed record FreeZonePaymentNotice(Guid MessageId, string Acid, string HoldReference, string DecisionReference,
     string TreasuryReference, string PaymentReference, decimal PaidAmount, string Currency, DateTimeOffset PaidAt);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record FreeZoneCompletionNotice(Guid MessageId, string Acid, string HoldReference,
+    string DecisionReference, string Decision, DateTimeOffset CompletedAt);
 public sealed record ReleaseResumeNotice(Guid MessageId, string Acid, string HoldReference, string CustomsResumeReference, DateTimeOffset ResumedAt);
 public sealed record PaymentApproval(Guid MessageId, string Acid, string LegalEntity,
     string ImportPermitNumber, string ImportDeclarationNumber, string PaymentReference,
@@ -33,6 +37,11 @@ public sealed class CustomsCase
     public ReleaseHoldNotice? ReleaseHold { get; set; }
     public FreeZoneDecisionNotice? FreeZoneDecision { get; set; }
     public FreeZonePaymentNotice? FreeZonePayment { get; set; }
+    public FreeZoneCompletionNotice? FreeZoneCompletion { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public FreeZoneCompletionNotice? Completion => FreeZoneCompletion ??
+        (FreeZoneDecision is { } d && FreeZonePayment is { } p ?
+            new(p.MessageId,Acid,d.HoldReference,d.DecisionReference,d.Decision,p.PaidAt) : null);
     public ReleaseResumeNotice? ReleaseResume { get; set; }
     public bool ReleaseBlocked => ReleaseHold != null && ReleaseResume == null;
     public PaymentApproval? Payment { get; set; }
@@ -42,7 +51,7 @@ public sealed class CustomsCase
     public DeductionApproval? Deduction { get; set; }
     public List<StoredMessage> Messages { get; set; } = [];
     public string Stage => Deduction != null ? "DEDUCTION_APPROVED" :
-        ReleaseBlocked ? (FreeZonePayment != null ? "FREE_ZONE_PROCEDURES_COMPLETED" : "CUSTOMS_RELEASE_HOLD") :
+        ReleaseBlocked ? (Completion != null ? "FREE_ZONE_PROCEDURES_COMPLETED" : "CUSTOMS_RELEASE_HOLD") :
         Discrepancy != null ? "CORRECTION_REQUIRED" :
         Certificate != null ? "CERTIFICATE_PUBLISHED" :
         Payment != null ? "PAYMENT_APPROVED" : "AWAITING_PAYMENT_APPROVAL";
@@ -82,14 +91,12 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
         {
             if (c.ReleaseHold is { } hold)
             {
-                var d = c.FreeZoneDecision;
-                var p = c.FreeZonePayment;
+                var d = c.Completion;
                 s.ReleaseProcedure = new(hold.HoldReference,hold.HoldReason,hold.HeldAt,
-                    d?.DecisionReference,d?.Decision,d?.TreasuryReference,d?.AmountDue,d?.Currency,d?.DecidedAt,
-                    p?.PaymentReference,p?.PaidAmount,p?.PaidAt,c.ReleaseResume?.CustomsResumeReference,c.ReleaseResume?.ResumedAt);
+                    d?.DecisionReference,d?.Decision,d?.CompletedAt,c.ReleaseResume?.CustomsResumeReference,c.ReleaseResume?.ResumedAt);
             }
             if (c.Deduction != null) s.Status = "DEDUCTED";
-            else if (c.ReleaseBlocked) s.Status = c.FreeZonePayment != null ? "FREE_ZONE_PROCEDURES_COMPLETED" : "CUSTOMS_RELEASE_HOLD";
+            else if (c.ReleaseBlocked) s.Status = c.Completion != null ? "FREE_ZONE_PROCEDURES_COMPLETED" : "CUSTOMS_RELEASE_HOLD";
         }
         return s;
     }
@@ -206,9 +213,9 @@ public static class CustomsWorkflowEndpoints
         api.MapGet("/workflow/{acid}", (string acid,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>{var c=await db.Get(acid,ct);return new {success=true,testOnly=true,
                 c.Acid,c.Stage,c.Payment,c.Certificate,c.Discrepancy,c.Deduction,
-                c.ReleaseHold,c.FreeZoneDecision,c.FreeZonePayment,c.ReleaseResume,c.ReleaseBlocked,
+                c.ReleaseHold,freeZoneCompletion=c.Completion,c.ReleaseResume,c.ReleaseBlocked,
                 deductionCompleted=c.Deduction!=null,
-                messages=c.Messages.Select(m=>m.Receipt)};}));
+                messages=c.Messages.Where(m=>m.Operation is not ("FREE_ZONE_PAYMENT" or "FREE_ZONE_DECISION")).Select(m=>m.Receipt)};}));
         api.MapGet("/workflow/{acid}/certificate", (string acid,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>{var c=await db.Get(acid,ct);
                 Check(c.Certificate!=null&&c.CertificateSnapshot!=null,"CERTIFICATE_NOT_PUBLISHED",404);
@@ -222,31 +229,20 @@ public static class CustomsWorkflowEndpoints
                 Check(Has(p.HoldReference)&&Has(p.HoldReason,2000)&&Date(p.HeldAt),"INVALID_RELEASE_HOLD");
                 c.ReleaseHold=p;
             },ct)));
-        api.MapPost("/workflow/free-zone-decision",(FreeZoneDecisionNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
-            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"FREE_ZONE_DECISION",p,(c,s)=>{
+        api.MapPost("/workflow/free-zone-completion",(FreeZoneCompletionNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"FREE_ZONE_COMPLETION",p,(c,s)=>{
                 Check(c.ReleaseBlocked&&c.ReleaseHold!.HoldReference==p.HoldReference,"RELEASE_HOLD_REFERENCE_MISMATCH",409);
-                Check(c.FreeZoneDecision==null,"FREE_ZONE_DECISION_ALREADY_RECORDED",409);
-                Check(Has(p.DecisionReference)&&Has(p.Decision,2000)&&Has(p.TreasuryReference)&&
-                    p.AmountDue>=0&&Currency(p.Currency)&&Date(p.DecidedAt)&&p.DecidedAt>=c.ReleaseHold!.HeldAt,"INVALID_FREE_ZONE_DECISION");
-                c.FreeZoneDecision=p;
-            },ct)));
-        api.MapPost("/workflow/free-zone-payment",(FreeZonePaymentNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
-            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"FREE_ZONE_PAYMENT",p,(c,s)=>{
-                Check(c.ReleaseBlocked&&c.ReleaseHold!.HoldReference==p.HoldReference,"RELEASE_HOLD_REFERENCE_MISMATCH",409);
-                Check(c.FreeZoneDecision!=null,"FREE_ZONE_DECISION_REQUIRED",409);
-                Check(c.FreeZonePayment==null,"FREE_ZONE_PAYMENT_ALREADY_CONFIRMED",409);
-                var d=c.FreeZoneDecision!;
-                Check(d.DecisionReference==p.DecisionReference&&d.TreasuryReference==p.TreasuryReference,
-                    "FREE_ZONE_PAYMENT_REFERENCE_MISMATCH",409);
-                Check(Has(p.PaymentReference)&&p.PaidAmount==d.AmountDue&&p.Currency==d.Currency&&
-                    Date(p.PaidAt)&&p.PaidAt>=d.DecidedAt,"FREE_ZONE_PAYMENT_NOT_SETTLED",422);
-                c.FreeZonePayment=p;
+                Check(c.Completion==null,"FREE_ZONE_ALREADY_COMPLETED",409);
+                Check(Has(p.DecisionReference)&&Has(p.Decision,2000)&&Date(p.CompletedAt)&&
+                    p.CompletedAt>=c.ReleaseHold!.HeldAt,"INVALID_FREE_ZONE_COMPLETION");
+                // Trust the reported ERP-approved outcome; no treasury data crosses this boundary.
+                c.FreeZoneCompletion=p;
             },ct)));
         api.MapPost("/admin/workflow/release-resume",(ReleaseResumeNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>await db.Apply(p.Acid,p.MessageId,"CUSTOMS_RELEASE_RESUME",p,(c,s)=>{
                 Check(c.ReleaseBlocked&&c.ReleaseHold!.HoldReference==p.HoldReference,"RELEASE_HOLD_REFERENCE_MISMATCH",409);
-                Check(c.FreeZonePayment!=null,"FREE_ZONE_PAYMENT_REQUIRED",409);
-                Check(Has(p.CustomsResumeReference)&&Date(p.ResumedAt)&&p.ResumedAt>=c.FreeZonePayment!.PaidAt,"INVALID_RELEASE_RESUME");
+                Check(c.Completion!=null,"FREE_ZONE_COMPLETION_REQUIRED",409);
+                Check(Has(p.CustomsResumeReference)&&Date(p.ResumedAt)&&p.ResumedAt>=c.Completion!.CompletedAt,"INVALID_RELEASE_RESUME");
                 c.ReleaseResume=p;
             },ct)));
         api.MapPost("/workflow/payment-approval",(PaymentApproval p,CustomsWorkflowStore db,CancellationToken ct)=>
