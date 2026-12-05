@@ -124,7 +124,7 @@ for aci, trn, status, value, currency in extra:
 print("PASS: three extra independent UAT shipments, TRN, financial sample totals and D365 mapping")
 
 
-# Customs release control: separate from import declaration payment and quota deduction.
+# Customs release control: only the final Dynamics outcome crosses the boundary.
 from datetime import timedelta
 HOLD_ACI = "9900000002026120506"
 def event(**fields):
@@ -133,37 +133,40 @@ held_at = datetime.now(timezone.utc)
 hold = event(holdReference="SIM-HOLD-060", holdReason="Synthetic inspection referral", heldAt=held_at.isoformat())
 call(MOCK, "/admin/status", {"acid":HOLD_ACI,"status":"CUSTOMS_RELEASE_HOLD"}, expected=409)
 call(MOCK, "/admin/workflow/release-hold", dict(hold, holdReason=""), expected=422)
-receipt = call(MOCK, "/admin/workflow/release-hold", hold)
-assert call(MOCK, "/admin/workflow/release-hold", hold)["receiptId"] == receipt["receiptId"]
-assert call(GW, "/shipments/"+HOLD_ACI)["declarationStatus"] == "CUSTOMS_RELEASE_HOLD"
-call(GW, "/workflow/deduction-approval",dict(deduction,acid=HOLD_ACI,messageId=str(uuid.uuid4())),expected=409)
-call(MOCK, "/admin/status", {"acid":HOLD_ACI,"status":"READY_FOR_DEDUCTION"}, expected=409)
-call(GW, "/integration/d365/preview", {"acid":HOLD_ACI,"legalEntity":"EG01","operation":"DECLARATION_READY"}, expected=409)
-decision=event(holdReference=hold["holdReference"], decisionReference="SIM-FZ-DEC-060",
-    decision="Synthetic free zone decision", treasuryReference="SIM-TREASURY-060", amountDue=750,
-    currency="EGP", decidedAt=(held_at+timedelta(seconds=1)).isoformat())
-payment=event(holdReference=hold["holdReference"], decisionReference=decision["decisionReference"],
-    treasuryReference=decision["treasuryReference"], paymentReference="SIM-FZ-PAY-060", paidAmount=750,
-    currency="EGP", paidAt=(held_at+timedelta(seconds=2)).isoformat())
-call(GW, "/workflow/free-zone-payment", payment, expected=409)
-call(GW, "/workflow/free-zone-decision", decision, expected=401, auth=False)
-call(GW, "/workflow/free-zone-decision", decision)
-state=call(GW,"/workflow/"+HOLD_ACI)
-assert state["stage"]=="CUSTOMS_RELEASE_HOLD" and state["releaseBlocked"]
-assert state["freeZoneDecision"]["decisionReference"]==decision["decisionReference"]
-assert call(GW,"/shipments/"+HOLD_ACI)["releaseProcedure"]["decision"]==decision["decision"]
-resume=event(holdReference=hold["holdReference"], customsResumeReference="SIM-RESUME-060",
+receipt=call(MOCK,"/admin/workflow/release-hold",hold)
+assert call(MOCK,"/admin/workflow/release-hold",hold)["receiptId"]==receipt["receiptId"]
+assert call(GW,"/shipments/"+HOLD_ACI)["declarationStatus"]=="CUSTOMS_RELEASE_HOLD"
+call(GW,"/workflow/deduction-approval",dict(deduction,acid=HOLD_ACI,messageId=str(uuid.uuid4())),expected=409)
+call(MOCK,"/admin/status",{"acid":HOLD_ACI,"status":"READY_FOR_DEDUCTION"},expected=409)
+call(GW,"/integration/d365/preview",{"acid":HOLD_ACI,"legalEntity":"EG01","operation":"DECLARATION_READY"},expected=409)
+completion=event(holdReference=hold["holdReference"],decisionReference="SIM-FZ-DEC-060",
+    decision="Synthetic free zone decision",completedAt=(held_at+timedelta(seconds=2)).isoformat())
+resume=event(holdReference=hold["holdReference"],customsResumeReference="SIM-RESUME-060",
     resumedAt=(held_at+timedelta(seconds=3)).isoformat())
 call(MOCK,"/admin/workflow/release-resume",resume,expected=409)
-call(GW,"/workflow/free-zone-payment",dict(payment,paidAmount=749),expected=422)
-call(GW,"/workflow/free-zone-payment",dict(payment,treasuryReference="OTHER"),expected=409)
+call(GW,"/workflow/free-zone-completion",completion,expected=401,auth=False)
+call(GW,"/workflow/free-zone-completion",dict(completion,holdReference="OTHER"),expected=409)
+call(GW,"/workflow/free-zone-completion",dict(completion,decision=""),expected=422)
+for extra_field in ("treasuryReference","amountDue","paymentReference","paidAmount","currency","paidAt"):
+    call(GW,"/workflow/free-zone-completion",dict(completion,**{extra_field:"NOT_ALLOWED"}),expected=400)
+assert call(GW,"/workflow/"+HOLD_ACI)["stage"]=="CUSTOMS_RELEASE_HOLD"
 assert call(GW,"/shipments/"+HOLD_ACI)["declarationStatus"]=="CUSTOMS_RELEASE_HOLD"
-receipt=call(GW,"/workflow/free-zone-payment",payment)
-assert call(GW,"/workflow/free-zone-payment",payment)["receiptId"]==receipt["receiptId"]
-call(GW,"/workflow/free-zone-payment",dict(payment,messageId=str(uuid.uuid4())),expected=409)
+receipt=call(GW,"/workflow/free-zone-completion",completion)
+assert call(GW,"/workflow/free-zone-completion",completion)["receiptId"]==receipt["receiptId"]
+call(GW,"/workflow/free-zone-completion",dict(completion,messageId=str(uuid.uuid4())),expected=409)
 row=call(GW,"/shipments/"+HOLD_ACI)
 assert row["declarationStatus"]=="FREE_ZONE_PROCEDURES_COMPLETED" and not row["deductionEnabled"]
-assert row["releaseProcedure"]["holdReason"]==hold["holdReason"] and row["releaseProcedure"]["paymentReference"]==payment["paymentReference"]
+assert row["releaseProcedure"]["holdReason"]==hold["holdReason"]
+assert row["releaseProcedure"]["decisionReference"]==completion["decisionReference"]
+for base in (MOCK,GW):
+    source=call(base,"/shipments/"+HOLD_ACI)
+    procedure=source["releaseProcedure"]
+    assert procedure["decision"]==completion["decision"]
+    assert not {"treasuryReference","amountDue","paymentReference","paidAmount","currency","paidAt"} & procedure.keys()
+    state=call(base,"/workflow/"+HOLD_ACI)
+    assert state["freeZoneCompletion"]["decisionReference"]==completion["decisionReference"]
+    assert "freeZonePayment" not in state and "freeZoneDecision" not in state
+    assert not {"treasuryReference","amountDue","paymentReference","paidAmount","currency","paidAt"} & state["freeZoneCompletion"].keys()
 assert call(GW,"/declarations/"+row["declarationNumber"])["status"]=="FREE_ZONE_PROCEDURES_COMPLETED"
 assert next(x for x in call(GW,"/shipments")["shipments"] if x["acid"]==HOLD_ACI)["status"]=="FREE_ZONE_PROCEDURES_COMPLETED"
 call(GW,"/integration/d365/preview",{"acid":HOLD_ACI,"legalEntity":"EG01","operation":"DECLARATION_READY"},expected=409)
@@ -172,20 +175,28 @@ call(MOCK,"/admin/workflow/release-resume",resume)
 row=call(GW,"/shipments/"+HOLD_ACI)
 assert row["declarationStatus"]=="READY_FOR_DEDUCTION" and row["releaseProcedure"]["customsResumeReference"]==resume["customsResumeReference"]
 assert not call(GW,"/workflow/"+HOLD_ACI)["releaseBlocked"]
-# A second independent shipment remains held for browser filter regression.
 HOLD_ACI="9900000002026120504"
 call(MOCK,"/admin/workflow/release-hold",event(holdReference="SIM-HOLD-040",holdReason="Synthetic pending review",heldAt=now()))
-# A completed-but-not-released shipment is retained for the UI filter.
 HOLD_ACI="9900000002026120505"
 hold2=event(holdReference="SIM-HOLD-050",holdReason="Synthetic fee referral",heldAt=held_at.isoformat())
 call(MOCK,"/admin/workflow/release-hold",hold2)
-decision2=event(holdReference=hold2["holdReference"],decisionReference="SIM-FZ-DEC-050",
-    decision="Synthetic completed decision",treasuryReference="SIM-TREASURY-050",amountDue=300,
-    currency="EGP",decidedAt=(held_at+timedelta(seconds=1)).isoformat())
-call(GW,"/workflow/free-zone-decision",decision2)
-payment2=event(holdReference=hold2["holdReference"],decisionReference=decision2["decisionReference"],
-    treasuryReference=decision2["treasuryReference"],paymentReference="SIM-FZ-PAY-050",paidAmount=300,
-    currency="EGP",paidAt=(held_at+timedelta(seconds=2)).isoformat())
-call(GW,"/workflow/free-zone-payment",payment2)
+call(GW,"/workflow/free-zone-completion",event(holdReference=hold2["holdReference"],decisionReference="SIM-FZ-DEC-050",
+    decision="Synthetic completed decision",completedAt=(held_at+timedelta(seconds=2)).isoformat()))
 assert call(GW,"/shipments/"+HOLD_ACI)["declarationStatus"]=="FREE_ZONE_PROCEDURES_COMPLETED"
-print("PASS: customs release hold, decision/treasury, exact payment, duplicate rejection and explicit customs resume")
+print("PASS: decision-only customs release control, financial fields rejected, duplicate rejection, explicit customs resume")
+
+# Three pre-held synthetic shipments are initialized in the independent workflow store.
+for aci, trn, ref in [("9900000002026120507","010000007","SIM-HOLD-007"),
+                      ("9900000002026120508","010000008","SIM-HOLD-008"),
+                      ("9900000002026120509","010000009","SIM-HOLD-009")]:
+    src=call(MOCK,"/shipments/"+aci)
+    mapped=call(GW,"/shipments/"+aci)
+    assert src["status"]==mapped["declarationStatus"]=="CUSTOMS_RELEASE_HOLD"
+    assert src["taxRegistrationNumber"]==mapped["taxRegistrationNumber"]==trn
+    assert mapped["releaseProcedure"]["holdReference"]==ref and mapped["releaseProcedure"]["holdReason"]
+    assert not mapped["deductionEnabled"]
+    state=call(GW,"/workflow/"+aci)
+    assert state["stage"]=="CUSTOMS_RELEASE_HOLD" and state["releaseBlocked"]
+    assert state["freeZoneCompletion"] is None
+    assert len(state["messages"])==1 and state["messages"][0]["operation"]=="CUSTOMS_RELEASE_HOLD"
+print("PASS: three pre-held synthetic shipments, reasons and stable workflow receipts")

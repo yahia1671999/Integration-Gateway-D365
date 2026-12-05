@@ -73,7 +73,7 @@ public static class MockWorkflowRoutes
             IConfiguration cfg,HttpContext http,CancellationToken ct)=>
             Run(mode,cfg,http,db,relay,acid,"CERTIFICATE_LOOKUP","/api/v1/workflow/"+Uri.EscapeDataString(acid)+"/certificate",null,ct));
         foreach(var pair in new[] {("payment-approval","PAYMENT_APPROVAL"),("discrepancies","DISCREPANCY"),
-            ("deduction-approval","DEDUCTION_APPROVAL"),("free-zone-decision","FREE_ZONE_DECISION"),("free-zone-payment","FREE_ZONE_PAYMENT")})
+            ("deduction-approval","DEDUCTION_APPROVAL"),("free-zone-completion","FREE_ZONE_COMPLETION")})
         {
             var route=pair.Item1;
             var action=pair.Item2;
@@ -83,6 +83,8 @@ public static class MockWorkflowRoutes
                 string? acid=null;
                 if(body.ValueKind==JsonValueKind.Object&&body.TryGetProperty("acid",out var a)&&a.ValueKind==JsonValueKind.String)
                     acid=a.GetString();
+                if(action=="FREE_ZONE_COMPLETION" && (body.ValueKind!=JsonValueKind.Object || body.EnumerateObject().Any(p=>p.Name is not ("messageId" or "acid" or "holdReference" or "decisionReference" or "decision" or "completedAt"))))
+                    return Task.FromResult<IResult>(Results.BadRequest(new {success=false,error="INVALID_FREE_ZONE_COMPLETION_FIELDS"}));
                 return Run(mode,cfg,http,db,relay,acid,action,"/api/v1/workflow/"+route,body,ct);
             });
         }

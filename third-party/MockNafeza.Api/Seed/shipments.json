@@ -347,5 +347,182 @@
         "originCountry": "DE"
       }
     ]
+  },
+  {
+    "acid": "9900000002026120507",
+    "importerName": "شركة الشرق للأدوات المنزلية (بيانات اختبار)",
+    "commercialRegister": "SIM-CR-2605007",
+    "taxRegistrationNumber": "010000007",
+    "consignee": "شركة الشرق للأدوات المنزلية (بيانات اختبار)",
+    "shipmentType": "CONTAINERIZED",
+    "quotaCode": "SIM-Q-2605007",
+    "manifestNumber": "SIM-MAN-261205-007",
+    "billNumber": "SIM-BL-261205-007",
+    "deliveryOrder": "SIM-DO-261205-007",
+    "loadingCountry": "CN",
+    "loadingPort": "Ningbo",
+    "dischargePort": "Port Said",
+    "shippingDate": "2026-11-20",
+    "dischargeDate": "2026-12-03",
+    "containers": [
+      {
+        "number": "SIM-CONT-261205-007-A",
+        "description": "40FT General Purpose"
+      }
+    ],
+    "invoiceNumber": "SIM-INV-261205-007",
+    "invoiceValue": 14000,
+    "currency": "USD",
+    "declarationNumber": "SIM-DEC-261205-007",
+    "declarationDate": "2026-12-05",
+    "area": "المنطقة الحرة ببورسعيد (اختباري)",
+    "declarant": "مقدم بيان تجريبي 007",
+    "commodity": "أدوات منزلية",
+    "workstation": "PSFZ005",
+    "customsFee": 0,
+    "declaredValue": 700000,
+    "status": "NOT_READY",
+    "items": [
+      {
+        "lineNumber": 1,
+        "description": "أواني طهي من الصلب",
+        "hsCode": "732393",
+        "itemCategory": "أدوات منزلية",
+        "invoiceValue": 8400,
+        "currency": "USD",
+        "exchangeRate": 50,
+        "finalValue": 420000,
+        "originCountry": "CN"
+      },
+      {
+        "lineNumber": 2,
+        "description": "أدوات مائدة بلاستيكية",
+        "hsCode": "392410",
+        "itemCategory": "أدوات منزلية",
+        "invoiceValue": 5600,
+        "currency": "USD",
+        "exchangeRate": 50,
+        "finalValue": 280000,
+        "originCountry": "CN"
+      }
+    ]
+  },
+  {
+    "acid": "9900000002026120508",
+    "importerName": "شركة الدلتا للأحذية والمنتجات الجلدية (بيانات اختبار)",
+    "commercialRegister": "SIM-CR-2605008",
+    "taxRegistrationNumber": "010000008",
+    "consignee": "شركة الدلتا للأحذية والمنتجات الجلدية (بيانات اختبار)",
+    "shipmentType": "CONTAINERIZED",
+    "quotaCode": "SIM-Q-2605008",
+    "manifestNumber": "SIM-MAN-261205-008",
+    "billNumber": "SIM-BL-261205-008",
+    "deliveryOrder": "SIM-DO-261205-008",
+    "loadingCountry": "TR",
+    "loadingPort": "Mersin",
+    "dischargePort": "Port Said",
+    "shippingDate": "2026-11-20",
+    "dischargeDate": "2026-12-03",
+    "containers": [
+      {
+        "number": "SIM-CONT-261205-008-A",
+        "description": "40FT General Purpose"
+      }
+    ],
+    "invoiceNumber": "SIM-INV-261205-008",
+    "invoiceValue": 17500,
+    "currency": "EUR",
+    "declarationNumber": "SIM-DEC-261205-008",
+    "declarationDate": "2026-12-05",
+    "area": "المنطقة الحرة ببورسعيد (اختباري)",
+    "declarant": "مقدم بيان تجريبي 008",
+    "commodity": "أحذية ومنتجات جلدية",
+    "workstation": "PSFZ005",
+    "customsFee": 0,
+    "declaredValue": 962500,
+    "status": "NOT_READY",
+    "items": [
+      {
+        "lineNumber": 1,
+        "description": "أحذية بسطح علوي جلدي",
+        "hsCode": "640399",
+        "itemCategory": "أحذية ومنتجات جلدية",
+        "invoiceValue": 11000,
+        "currency": "EUR",
+        "exchangeRate": 55,
+        "finalValue": 605000,
+        "originCountry": "TR"
+      },
+      {
+        "lineNumber": 2,
+        "description": "حقائب جلدية",
+        "hsCode": "420221",
+        "itemCategory": "أحذية ومنتجات جلدية",
+        "invoiceValue": 6500,
+        "currency": "EUR",
+        "exchangeRate": 55,
+        "finalValue": 357500,
+        "originCountry": "TR"
+      }
+    ]
+  },
+  {
+    "acid": "9900000002026120509",
+    "importerName": "شركة الميناء لمستلزمات الحاسب (بيانات اختبار)",
+    "commercialRegister": "SIM-CR-2605009",
+    "taxRegistrationNumber": "010000009",
+    "consignee": "شركة الميناء لمستلزمات الحاسب (بيانات اختبار)",
+    "shipmentType": "CONTAINERIZED",
+    "quotaCode": "SIM-Q-2605009",
+    "manifestNumber": "SIM-MAN-261205-009",
+    "billNumber": "SIM-BL-261205-009",
+    "deliveryOrder": "SIM-DO-261205-009",
+    "loadingCountry": "AE",
+    "loadingPort": "Jebel Ali",
+    "dischargePort": "Port Said",
+    "shippingDate": "2026-11-20",
+    "dischargeDate": "2026-12-03",
+    "containers": [
+      {
+        "number": "SIM-CONT-261205-009-A",
+        "description": "40FT General Purpose"
+      }
+    ],
+    "invoiceNumber": "SIM-INV-261205-009",
+    "invoiceValue": 20000,
+    "currency": "USD",
+    "declarationNumber": "SIM-DEC-261205-009",
+    "declarationDate": "2026-12-05",
+    "area": "المنطقة الحرة ببورسعيد (اختباري)",
+    "declarant": "مقدم بيان تجريبي 009",
+    "commodity": "مستلزمات الحاسب",
+    "workstation": "PSFZ005",
+    "customsFee": 0,
+    "declaredValue": 1000000,
+    "status": "NOT_READY",
+    "items": [
+      {
+        "lineNumber": 1,
+        "description": "لوحات مفاتيح",
+        "hsCode": "847160",
+        "itemCategory": "مستلزمات الحاسب",
+        "invoiceValue": 7500,
+        "currency": "USD",
+        "exchangeRate": 50,
+        "finalValue": 375000,
+        "originCountry": "AE"
+      },
+      {
+        "lineNumber": 2,
+        "description": "وحدات تخزين",
+        "hsCode": "847170",
+        "itemCategory": "مستلزمات الحاسب",
+        "invoiceValue": 12500,
+        "currency": "USD",
+        "exchangeRate": 50,
+        "finalValue": 625000,
+        "originCountry": "AE"
+      }
+    ]
   }
 ]

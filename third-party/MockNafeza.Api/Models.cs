@@ -2,9 +2,7 @@ namespace MockNafeza.Api;
 
 // Independently modeled third-party contract: does not link to the Gateway project.
 public sealed record ReleaseProcedureInfo(string HoldReference, string HoldReason, DateTimeOffset HeldAt,
-    string? DecisionReference = null, string? Decision = null, string? TreasuryReference = null,
-    decimal? AmountDue = null, string? Currency = null, DateTimeOffset? DecidedAt = null,
-    string? PaymentReference = null, decimal? PaidAmount = null, DateTimeOffset? PaidAt = null,
+    string? DecisionReference = null, string? Decision = null, DateTimeOffset? CompletedAt = null,
     string? CustomsResumeReference = null, DateTimeOffset? CustomsResumedAt = null);
 
 public sealed class MockShipment

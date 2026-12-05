@@ -36,3 +36,11 @@ The original three ACIs above respectively use fictional TRNs `010000001`, `0100
 | 9900000002026120505 | 010000005 | UNDER_REVIEW | 18,000 EUR |
 | 9900000002026120506 | 010000006 | READY_FOR_DEDUCTION | 16,200 EUR |
 These are fictional identifiers and illustrative exchange rates (50 EGP/USD, 55 EGP/EUR), not live customs or FX data. Existing mock stores add these IDs only if absent at startup; existing shipments and workflow records remain intact. The Gateway MOCK list and individual ACI lookup fetch records from the independent mock source. Reset restores six fixtures and clears workflow history; do not reset merely to add these records.
+
+## Three pre-held mock-only fixtures
+| ACI | Synthetic TRN | Hold reference | Reason |
+|---|---|---|---|
+| 9900000002026120507 | 010000007 | SIM-HOLD-007 | مراجعة مطابقة مستندات الاستيراد مع بيانات المتعامل |
+| 9900000002026120508 | 010000008 | SIM-HOLD-008 | مراجعة موقف الحصة الاستيرادية لدى المنطقة الحرة |
+| 9900000002026120509 | 010000009 | SIM-HOLD-009 | استكمال مراجعة إجراءات المنطقة الحرة قبل الإفراج الجمركي |
+Independent Mock now has nine original fixtures (Gateway SIMULATION retains six). Missing new mock rows and hold cases are initialized non-destructively at startup, and prior workflow cases are preserved. The status is projected from the durable hold event, not faked in the source seed. Explicit reset recreates all nine fixtures and their three initial holds. No treasury or payment fields are included in release-control records.
