@@ -61,13 +61,15 @@ api.MapGet("/declarations/{id}", async Task<IResult> (string id, CustomsWorkflow
 {
     var s = (await workflow.ListShipments(ct)).FirstOrDefault(x => x.DeclarationNumber == id);
     return s is null ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
-        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Items, deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED" });
+        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Items, s.ReleaseProcedure, deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED" });
 });
 
 api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, CustomsWorkflowStore workflow, CancellationToken ct) =>
 {
     if (change is null || !MockValidation.IsAci(change.Acid))
         return Results.BadRequest(new { success = false, error = "INVALID_ACI_FORMAT" });
+    if (change.Status is "CUSTOMS_RELEASE_HOLD" or "FREE_ZONE_PROCEDURES_COMPLETED")
+        return Results.Json(new { success = false, error = "RELEASE_WORKFLOW_REQUIRED" }, statusCode: 409);
     if (change.Status == "DEDUCTED")
         return Results.Json(new { success = false, error = "DEDUCTION_APPROVAL_REQUIRED" }, statusCode: 409);
     if (!MockValidation.IsStatus(change.Status))
@@ -108,6 +110,8 @@ api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, Custo
     if (ships.Any(x => x is null) ||
         ships.Select(x => x.Acid).Distinct(StringComparer.Ordinal).Count() != ships.Count)
         return Results.Conflict(new { success = false, error = "DUPLICATE_OR_NULL_SHIPMENT" });
+    if (ships.Any(x => x.ReleaseProcedure != null || x.Status is "CUSTOMS_RELEASE_HOLD" or "FREE_ZONE_PROCEDURES_COMPLETED"))
+        return Results.Json(new { success = false, error = "RELEASE_WORKFLOW_REQUIRED" }, statusCode:409);
     if (ships.Any(x => x.Status == "DEDUCTED"))
         return Results.Json(new { success = false, error = "DEDUCTION_APPROVAL_REQUIRED" }, statusCode:409);
     var errors = ships.SelectMany(MockValidation.Validate).Distinct().Take(20).ToList();
