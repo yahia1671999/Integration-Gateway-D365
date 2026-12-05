@@ -49,6 +49,9 @@ jobs:
           DOTNET_BACKEND_URL: http://127.0.0.1:5080
         run: |
           set -euo pipefail
+          # Exercise migration from the original three-fixture local store.
+          export Mock__DataFile="$RUNNER_TEMP/mock-existing-shipments.json"
+          python3 -c 'import json,sys; data=json.load(open("third-party/MockNafeza.Api/Seed/shipments.json")); original=data[:3]; original[1]["customsFee"]=28765; json.dump(original,open(sys.argv[1],"w"))' "$Mock__DataFile"
           dotnet run --project third-party/MockNafeza.Api/MockNafeza.Api.csproj -c Release --no-build --urls http://127.0.0.1:5090 > /tmp/mock-nafeza.log 2>&1 &
           MOCK_PID=$!
           dotnet run --project backend/IntegrationGateway.Api/IntegrationGateway.Api.csproj -c Release --no-build --urls http://127.0.0.1:5080 > /tmp/gateway-mock.log 2>&1 &
@@ -62,6 +65,7 @@ jobs:
           curl -fsS http://127.0.0.1:5080/api/v1/health | grep 'thirdPartyMockMode' >/dev/null
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5090/api/v1/shipments)" = "401"
           curl -fsS -H 'X-Mock-Api-Key: ci-mock-api-key-very-long-123456789' http://127.0.0.1:5090/api/v1/shipments/4158478851991234001 | grep 'NOT_READY' >/dev/null
+          curl -fsS -H "X-Mock-Api-Key: $Mock__ApiKey" http://127.0.0.1:5090/api/v1/shipments | python3 -c 'import json,sys; rows=json.load(sys.stdin)["shipments"]; assert len(rows)==6; assert next(x for x in rows if x["acid"]=="2300641321991235002")["customsFee"]==28765'
           # The independent Gateway cache MUST start empty in MOCK mode.
           curl -fsS http://127.0.0.1:5080/api/v1/shipments | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["shipments"])==0'
           curl -fsS http://127.0.0.1:5080/api/v1/shipments/4158478851991234001 | grep 'NOT_READY' >/dev/null
