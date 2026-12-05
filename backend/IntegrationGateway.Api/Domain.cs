@@ -15,9 +15,7 @@ public static class GatewayJson
 }
 
 public sealed record ReleaseProcedureInfo(string HoldReference, string HoldReason, DateTimeOffset HeldAt,
-    string? DecisionReference = null, string? Decision = null, string? TreasuryReference = null,
-    decimal? AmountDue = null, string? Currency = null, DateTimeOffset? DecidedAt = null,
-    string? PaymentReference = null, decimal? PaidAmount = null, DateTimeOffset? PaidAt = null,
+    string? DecisionReference = null, string? Decision = null, DateTimeOffset? CompletedAt = null,
     string? CustomsResumeReference = null, DateTimeOffset? CustomsResumedAt = null);
 
 public sealed class Shipment
@@ -104,8 +102,8 @@ public static class ShipmentRules
             (s.ReleaseProcedure is null || string.IsNullOrWhiteSpace(s.ReleaseProcedure.HoldReason)))
             issues.Add("releaseProcedure with hold reason is required");
         if (s.Status == "FREE_ZONE_PROCEDURES_COMPLETED" &&
-            (string.IsNullOrWhiteSpace(s.ReleaseProcedure?.Decision) || string.IsNullOrWhiteSpace(s.ReleaseProcedure?.PaymentReference)))
-            issues.Add("completed procedures require decision and payment reference");
+            (string.IsNullOrWhiteSpace(s.ReleaseProcedure?.Decision) || s.ReleaseProcedure?.CompletedAt is null || string.IsNullOrWhiteSpace(s.ReleaseProcedure?.DecisionReference)))
+            issues.Add("completed procedures require decision reference and completion timestamp");
         if (s.Containers is null) issues.Add("containers cannot be null");
         if (s.Items is null) issues.Add("items cannot be null");
         if ((s.Status is "READY_FOR_DEDUCTION" or "DEDUCTED") &&
