@@ -89,3 +89,23 @@ assert call(GW, "/workflow/" + ACI)["deduction"]["transactionId"] == "SIM-TXN-00
 logs = call(GW, "/integration/logs")["logs"]
 assert any(x["action"] == "DEDUCTION_APPROVAL" and x["result"] == "ACCEPTED" for x in logs)
 print("PASS: payment approval -> certificate -> discrepancy -> correction -> deduction receipt; duplicate/stale rejection.")
+
+
+# Extra synthetic UAT fixtures: validate independent source, gateway mapping and identity.
+extra = [
+    ("9900000002026120504", "010000004", "NOT_READY", 20500, "USD"),
+    ("9900000002026120505", "010000005", "UNDER_REVIEW", 18000, "EUR"),
+    ("9900000002026120506", "010000006", "READY_FOR_DEDUCTION", 16200, "EUR"),
+]
+for aci, trn, status, value, currency in extra:
+    source = call(MOCK, "/shipments/" + aci)
+    mapped = call(GW, "/shipments/" + aci)
+    assert source["taxRegistrationNumber"] == mapped["taxRegistrationNumber"] == trn
+    assert source["status"] == mapped["declarationStatus"] == status
+    assert source["invoiceValue"] == value and source["currency"] == currency
+    assert sum(x["invoiceValue"] for x in source["items"]) == value
+    assert sum(x["finalValue"] for x in source["items"]) == source["declaredValue"]
+    assert call(GW, "/workflow/" + aci)["stage"] == "AWAITING_PAYMENT_APPROVAL"
+    preview = call(GW, "/integration/d365/preview", {"acid": aci, "legalEntity": "EG01", "operation": "SHIPMENT"})
+    assert preview["request"]["shipment"]["taxRegistrationNumber"] == trn
+print("PASS: three extra independent UAT shipments, TRN, financial sample totals and D365 mapping")
