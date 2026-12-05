@@ -77,11 +77,34 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
         if (File.Exists(path))
             cases = JsonSerializer.Deserialize<Dictionary<string,CustomsCase>>(await File.ReadAllTextAsync(path,ct),json)
                 ?? throw new InvalidOperationException("Invalid mock workflow store");
+        await SeedReleaseHolds(ct);
     }
     public async Task Reset(CancellationToken ct)
     {
         await mutex.WaitAsync(ct);
-        try { await Save(new(StringComparer.Ordinal),ct); } finally { mutex.Release(); }
+        try { await Save(new(StringComparer.Ordinal),ct); await SeedReleaseHolds(ct); } finally { mutex.Release(); }
+    }
+    // Called on initialization or while the reset mutex is held. Seed only the
+    // exact synthetic identities; never replace any existing workflow case.
+    private async Task SeedReleaseHolds(CancellationToken ct)
+    {
+        var fixtures = new[] {
+            (Acid:"9900000002026120507", Cr:"SIM-CR-2605007", Name:"شركة الشرق للأدوات المنزلية (بيانات اختبار)", Id:"007", Reason:"مراجعة مطابقة مستندات الاستيراد مع بيانات المتعامل"),
+            (Acid:"9900000002026120508", Cr:"SIM-CR-2605008", Name:"شركة الدلتا للأحذية والمنتجات الجلدية (بيانات اختبار)", Id:"008", Reason:"مراجعة موقف الحصة الاستيرادية لدى المنطقة الحرة"),
+            (Acid:"9900000002026120509", Cr:"SIM-CR-2605009", Name:"شركة الميناء لمستلزمات الحاسب (بيانات اختبار)", Id:"009", Reason:"استكمال مراجعة إجراءات المنطقة الحرة قبل الإفراج الجمركي")
+        };
+        var next=Clone(cases);
+        foreach (var f in fixtures)
+        {
+            if(next.ContainsKey(f.Acid)) continue;
+            var s=await shipments.FindAsync(f.Acid,ct);
+            if(s is null || s.CommercialRegister!=f.Cr || s.ImporterName!=f.Name) continue;
+            var hold=new ReleaseHoldNotice(Guid.NewGuid(),f.Acid,"SIM-HOLD-"+f.Id,f.Reason,DateTimeOffset.UtcNow);
+            var receipt=new WorkflowReceipt(hold.MessageId,"CUSTOMS_RELEASE_HOLD",f.Acid,"MOCK-"+Guid.NewGuid().ToString("N"),hold.HeldAt,"ACCEPTED");
+            next[f.Acid]=new CustomsCase { Acid=f.Acid,ReleaseHold=hold,
+                Messages=[new StoredMessage(hold.MessageId,"CUSTOMS_RELEASE_HOLD",f.Acid,JsonSerializer.Serialize(hold,json),receipt)] };
+        }
+        if(next.Count!=cases.Count) await Save(next,ct);
     }
     // Project the durable D365 approval onto the current source shipment without
     // altering the immutable published certificate or duplicating persisted state.
