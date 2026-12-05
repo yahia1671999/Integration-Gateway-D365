@@ -110,6 +110,8 @@ public static class MockWorkflowRoutes
             var result=await relay.Relay(route,body,ct);
             if(shipmentStatus is not null && result.Status is >=200 and <300)
                 await db.SetStatusAsync(acid!,shipmentStatus,ct);
+            if(action=="DEDUCTION_APPROVAL" && result.Status is >=200 and <300)
+                await db.SetStatusAsync(acid!,"DEDUCTED",ct);
             await Log(result.Status);
             return Results.Content(result.Body,"application/json",Encoding.UTF8,result.Status);
         }

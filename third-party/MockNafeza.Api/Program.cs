@@ -42,14 +42,14 @@ api.MapGet("/health", () => Results.Ok(new
     status = "ok", system = "INDEPENDENT_NAFEZA_MOCK", mode = "TEST_ONLY",
     isRealNafeza = false, hasOwnDataStore = true
 }));
-api.MapGet("/shipments", async (MockShipmentStore store, CancellationToken ct) =>
-    Results.Ok(new { success = true, source = "THIRD_PARTY_MOCK", shipments = await store.ListAsync(ct) }));
+api.MapGet("/shipments", async (CustomsWorkflowStore workflow, CancellationToken ct) =>
+    Results.Ok(new { success = true, source = "THIRD_PARTY_MOCK", shipments = await workflow.ListShipments(ct) }));
 
-api.MapGet("/shipments/{aci}", async Task<IResult> (string aci, MockShipmentStore store, CancellationToken ct) =>
+api.MapGet("/shipments/{aci}", async Task<IResult> (string aci, CustomsWorkflowStore workflow, CancellationToken ct) =>
 {
     if (!MockValidation.IsAci(aci))
         return Results.BadRequest(new { success = false, error = "INVALID_ACI_FORMAT" });
-    var shipment = await store.FindAsync(aci, ct);
+    var shipment = await workflow.FindShipment(aci, ct);
     // Return canonical raw shipment object, as a genuine external API would.
     // Gateway will deserialize and validate before caching its own copy.
     return shipment is null
@@ -57,25 +57,31 @@ api.MapGet("/shipments/{aci}", async Task<IResult> (string aci, MockShipmentStor
         : Results.Ok(shipment);
 });
 
-api.MapGet("/declarations/{id}", async Task<IResult> (string id, MockShipmentStore store, CancellationToken ct) =>
+api.MapGet("/declarations/{id}", async Task<IResult> (string id, CustomsWorkflowStore workflow, CancellationToken ct) =>
 {
-    var s = (await store.ListAsync(ct)).FirstOrDefault(x => x.DeclarationNumber == id);
+    var s = (await workflow.ListShipments(ct)).FirstOrDefault(x => x.DeclarationNumber == id);
     return s is null ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
-        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Items });
+        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Items, deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED" });
 });
 
-api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, MockShipmentStore store, CancellationToken ct) =>
+api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, CustomsWorkflowStore workflow, CancellationToken ct) =>
 {
     if (change is null || !MockValidation.IsAci(change.Acid))
         return Results.BadRequest(new { success = false, error = "INVALID_ACI_FORMAT" });
+    if (change.Status == "DEDUCTED")
+        return Results.Json(new { success = false, error = "DEDUCTION_APPROVAL_REQUIRED" }, statusCode: 409);
     if (!MockValidation.IsStatus(change.Status))
         return Results.Json(new { success = false, error = "INVALID_STATUS" }, statusCode: 422);
     try
     {
-        var updated = await store.ChangeStatusAsync(change.Acid, change.Status, ct);
+        var updated = await workflow.ChangeSourceStatus(change.Acid, change.Status, ct);
         if (!updated) return Results.NotFound(new { success = false, error = "ACI_NOT_FOUND" });
         return Results.Ok(new { success = true, change.Acid, change.Status,
             note = "Mock customs status only; no D365 deduction posted" });
+    }
+    catch (WorkflowError ex)
+    {
+        return Results.Json(new { success = false, error = ex.Message }, statusCode: ex.Status);
     }
     catch (InvalidOperationException)
     {
@@ -94,7 +100,7 @@ api.MapPost("/admin/tax-registration", async Task<IResult> (MockTaxRegistrationC
     return Results.Ok(new { success=true,change.Acid,change.TaxRegistrationNumber });
 });
 
-api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, MockShipmentStore store, CancellationToken ct) =>
+api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, CustomsWorkflowStore workflow, CancellationToken ct) =>
 {
     var ships = body?.Shipments;
     if (ships is not { Count: > 0 and <= 100 })
@@ -102,11 +108,20 @@ api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, MockS
     if (ships.Any(x => x is null) ||
         ships.Select(x => x.Acid).Distinct(StringComparer.Ordinal).Count() != ships.Count)
         return Results.Conflict(new { success = false, error = "DUPLICATE_OR_NULL_SHIPMENT" });
+    if (ships.Any(x => x.Status == "DEDUCTED"))
+        return Results.Json(new { success = false, error = "DEDUCTION_APPROVAL_REQUIRED" }, statusCode:409);
     var errors = ships.SelectMany(MockValidation.Validate).Distinct().Take(20).ToList();
     if (errors.Count > 0)
         return Results.Json(new { success = false, error = "VALIDATION_FAILED", details = errors }, statusCode: 422);
-    var count = await store.ImportAsync(ships, ct);
-    return Results.Ok(new { success = true, imported = count, source = "THIRD_PARTY_MOCK" });
+    try
+    {
+        var count = await workflow.ImportSource(ships, ct);
+        return Results.Ok(new { success = true, imported = count, source = "THIRD_PARTY_MOCK" });
+    }
+    catch (WorkflowError ex)
+    {
+        return Results.Json(new { success = false, error = ex.Message }, statusCode: ex.Status);
+    }
 });
 
 api.MapPost("/admin/reset", async Task<IResult> (MockShipmentStore store, CustomsWorkflowStore workflow, IConfiguration cfg, CancellationToken ct) =>

@@ -64,6 +64,9 @@ paths:
                 type: object
                 additionalProperties: true
                 properties:
+                  declarationStatus: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION, DEDUCTED]}
+                  deductionEnabled: {type: boolean}
+                  deductionCompleted: {type: boolean, description: In MOCK indicates accepted reported approval only}
                   taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001'}
         '400': {description: Invalid ACI format}
         '404': {description: ACI not found in simulation}
@@ -206,7 +209,7 @@ components:
         workstation: {type: string}
         customsFee: {type: number}
         declaredValue: {type: number}
-        status: {type: string}
+        status: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION, DEDUCTED]}
         items:
           type: array
           items:

@@ -217,7 +217,7 @@ endpoints.MapGet("/declarations/{id}", async Task<IResult> (string id, IShipment
         : Results.Ok(new { success = true, item.Acid, item.DeclarationNumber, item.Status,
             item.ImporterName, item.CommercialRegister, item.TaxRegistrationNumber,
             item.Area, item.Declarant, item.Containers, item.Items,
-            deductionEnabled = item.Status == "READY_FOR_DEDUCTION" });
+            deductionEnabled = item.Status == "READY_FOR_DEDUCTION", deductionCompleted = item.Status == "DEDUCTED" });
 });
 
 endpoints.MapPost("/simulator/import", async Task<IResult> (
@@ -230,6 +230,8 @@ endpoints.MapPost("/simulator/import", async Task<IResult> (
         return Results.BadRequest(new { error = "IMPORT_SIZE_INVALID", allowed = "1..100" });
     if (items.Select(x => x?.Acid).Distinct().Count() != items.Count)
         return Results.Conflict(new { error = "DUPLICATE_ACID_IN_BATCH" });
+    if (items.Any(s => s?.Status == "DEDUCTED"))
+        return Results.Conflict(new { error = "DEDUCTION_APPROVAL_REQUIRED" });
     var issues = items.SelectMany(s => ShipmentRules.Validate(s)).Distinct().Take(25).ToArray();
     if (issues.Length > 0) return Results.Json(new { error = "VALIDATION_FAILED", issues }, statusCode: 422);
     await db.UpsertAsync(items, ct);

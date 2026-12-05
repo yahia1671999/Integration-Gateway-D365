@@ -54,6 +54,7 @@ assert call(GW, "/workflow/payment-approval", pay)["receiptId"] == receipt["rece
 call(GW, "/workflow/payment-approval", dict(pay, paidAmount=999), expected=409)
 assert call(MOCK, "/workflow/" + ACI)["stage"] == "PAYMENT_APPROVED"
 # Customs publishes a versioned snapshot; old status API alone is not publication.
+call(MOCK, "/admin/status", dict(acid=ACI, status="DEDUCTED"), expected=409)
 call(MOCK, "/admin/status", dict(acid=ACI, status="READY_FOR_DEDUCTION"))
 call(MOCK, "/admin/workflow/publish-certificate", cert)
 read = call(GW, "/workflow/" + ACI + "/certificate")
@@ -83,7 +84,19 @@ r = call(GW, "/workflow/deduction-approval", deduction)
 assert call(GW, "/workflow/deduction-approval", deduction)["receiptId"] == r["receiptId"]
 call(GW, "/workflow/deduction-approval", dict(deduction, messageId=str(uuid.uuid4())), expected=409)
 final = call(MOCK, "/workflow/" + ACI)
-assert final["stage"] == "DEDUCTION_APPROVED" and final["testOnly"]
+assert final["stage"] == "DEDUCTION_APPROVED" and final["testOnly"] and final["deductionCompleted"]
+completed = call(GW, "/shipments/" + ACI)
+assert completed["declarationStatus"] == "DEDUCTED" and completed["deductionCompleted"] and not completed["deductionEnabled"]
+assert call(MOCK, "/shipments/" + ACI)["status"] == "DEDUCTED"
+for base in (MOCK, GW):
+    assert next(x for x in call(base, "/shipments")["shipments"] if x["acid"] == ACI)["status"] == "DEDUCTED"
+    decl = call(base, "/declarations/" + completed["declarationNumber"])
+    assert decl["status"] == "DEDUCTED" and not decl["deductionEnabled"] and decl["deductionCompleted"]
+assert call(GW, "/workflow/" + ACI + "/certificate")["shipment"]["status"] == "READY_FOR_DEDUCTION"
+call(MOCK, "/admin/status", dict(acid=ACI, status="READY_FOR_DEDUCTION"), expected=409)
+call(MOCK, "/admin/import", {"shipments": [shipment]}, expected=409)
+call(GW, "/integration/d365/preview", {"acid": ACI, "legalEntity": "EG01", "operation": "DECLARATION_READY"}, expected=409)
+print("PASS: DEDUCTED projection, API flags, immutable certificate, blocked rollback and duplicate deduction")
 assert len(final["messages"]) == 5
 assert call(GW, "/workflow/" + ACI)["deduction"]["transactionId"] == "SIM-TXN-001"
 logs = call(GW, "/integration/logs")["logs"]
