@@ -89,7 +89,7 @@
 | `UNDER_REVIEW` | تحت المراجعة | Valid non-ready state |
 | `NOT_READY` | غير جاهز للتخصيم | Default |
 | `READY_FOR_DEDUCTION` | جاهز للتخصيم | Requires non-blank declaration number + at least 1 item; API returns `deductionEnabled=true` |
-| `CUSTOMS_RELEASE_HOLD` | إيقاف مؤقت من الإفراج الجمركي | Source hold reason required; includes awaiting decision and awaiting treasury payment stages |
+| `CUSTOMS_RELEASE_HOLD` | إيقاف مؤقت من الإفراج الجمركي | Source hold reason required; remains the same status before and after decision/referral until settlement is confirmed |
 | `FREE_ZONE_PROCEDURES_COMPLETED` | تم اتخاذ إجراءات المنطقة الحرة | Accepted D365 decision and matching settled treasury payment; not customs release; deduction remains disabled until customs resumes |
 | `DEDUCTED` | تم التخصيم | Read-only terminal status derived in MOCK from accepted, persisted D365 deduction approval; `deductionEnabled=false`, `deductionCompleted=true` |
 
