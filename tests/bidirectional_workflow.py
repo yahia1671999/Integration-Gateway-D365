@@ -149,7 +149,8 @@ call(GW, "/workflow/free-zone-payment", payment, expected=409)
 call(GW, "/workflow/free-zone-decision", decision, expected=401, auth=False)
 call(GW, "/workflow/free-zone-decision", decision)
 state=call(GW,"/workflow/"+HOLD_ACI)
-assert state["stage"]=="AWAITING_FREE_ZONE_PAYMENT" and state["releaseBlocked"]
+assert state["stage"]=="CUSTOMS_RELEASE_HOLD" and state["releaseBlocked"]
+assert state["freeZoneDecision"]["decisionReference"]==decision["decisionReference"]
 assert call(GW,"/shipments/"+HOLD_ACI)["releaseProcedure"]["decision"]==decision["decision"]
 resume=event(holdReference=hold["holdReference"], customsResumeReference="SIM-RESUME-060",
     resumedAt=(held_at+timedelta(seconds=3)).isoformat())
