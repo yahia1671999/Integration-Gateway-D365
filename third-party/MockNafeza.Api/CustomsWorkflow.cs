@@ -62,6 +62,41 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
         await mutex.WaitAsync(ct);
         try { await Save(new(StringComparer.Ordinal),ct); } finally { mutex.Release(); }
     }
+    // Project the durable D365 approval onto the current source shipment without
+    // altering the immutable published certificate or duplicating persisted state.
+    private MockShipment WithDeductionStatus(MockShipment s)
+    {
+        if (cases.TryGetValue(s.Acid, out var c) && c.Deduction != null)
+            s.Status = "DEDUCTED";
+        return s;
+    }
+    public async Task<IReadOnlyList<MockShipment>> ListShipments(CancellationToken ct)
+    {
+        await mutex.WaitAsync(ct);
+        try { return (await shipments.ListAsync(ct)).Select(WithDeductionStatus).ToList(); }
+        finally { mutex.Release(); }
+    }
+    public async Task<MockShipment?> FindShipment(string acid, CancellationToken ct)
+    {
+        await mutex.WaitAsync(ct);
+        try
+        {
+            var s = await shipments.FindAsync(acid, ct);
+            return s is null ? null : WithDeductionStatus(s);
+        }
+        finally { mutex.Release(); }
+    }
+    public async Task<bool> ChangeSourceStatus(string acid, string status, CancellationToken ct)
+    {
+        await mutex.WaitAsync(ct);
+        try
+        {
+            if (cases.TryGetValue(acid, out var c) && c.Deduction != null)
+                throw new WorkflowError(409,"DEDUCTION_ALREADY_APPROVED");
+            return await shipments.ChangeStatusAsync(acid,status,ct);
+        }
+        finally { mutex.Release(); }
+    }
     public async Task<CustomsCase> Get(string acid, CancellationToken ct)
     {
         await mutex.WaitAsync(ct);
@@ -134,6 +169,7 @@ public static class CustomsWorkflowEndpoints
         api.MapGet("/workflow/{acid}", (string acid,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>{var c=await db.Get(acid,ct);return new {success=true,testOnly=true,
                 c.Acid,c.Stage,c.Payment,c.Certificate,c.Discrepancy,c.Deduction,
+                deductionCompleted=c.Deduction!=null,
                 messages=c.Messages.Select(m=>m.Receipt)};}));
         api.MapGet("/workflow/{acid}/certificate", (string acid,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>{var c=await db.Get(acid,ct);
