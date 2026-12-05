@@ -77,7 +77,7 @@ public static class ShipmentRules
 {
     private static readonly Regex AciPattern = new(@"\A[0-9]{19}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly HashSet<string> AllowedStatuses =
-        ["SHIPMENT_RECEIVED", "UNDER_REVIEW", "NOT_READY", "READY_FOR_DEDUCTION"];
+        ["SHIPMENT_RECEIVED", "UNDER_REVIEW", "NOT_READY", "READY_FOR_DEDUCTION", "DEDUCTED"];
 
     public static bool IsValidAci(string? aci) => aci is not null && AciPattern.IsMatch(aci);
     public static List<string> Validate(Shipment? s)
@@ -95,7 +95,7 @@ public static class ShipmentRules
         if (!AllowedStatuses.Contains(s.Status)) issues.Add("invalid declaration status");
         if (s.Containers is null) issues.Add("containers cannot be null");
         if (s.Items is null) issues.Add("items cannot be null");
-        if (s.Status == "READY_FOR_DEDUCTION" &&
+        if ((s.Status is "READY_FOR_DEDUCTION" or "DEDUCTED") &&
             (string.IsNullOrWhiteSpace(s.DeclarationNumber) || s.Items is not { Count: > 0 }))
             issues.Add("ready declaration requires declarationNumber and items");
         if (s.Items is { Count: > 0 })
@@ -123,6 +123,6 @@ public static class ShipmentRules
         invoices = new[] { new { number = s.InvoiceNumber, value = s.InvoiceValue, currency = s.Currency } },
         area = s.Area, declarant = s.Declarant, customsFee = s.CustomsFee,
         declaredValue = s.DeclaredValue, declarationStatus = s.Status,
-        deductionEnabled = s.Status == "READY_FOR_DEDUCTION", items = s.Items
+        deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED", items = s.Items
     };
 }
