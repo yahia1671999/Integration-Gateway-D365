@@ -66,3 +66,12 @@ Shipment, declaration and certificate snapshot responses include the importer TR
 
 ### Completed deduction status
 After accepted POST `/workflow/deduction-approval` in MOCK, list and individual source shipment reads expose `status: DEDUCTED`; Gateway ACI lookup returns `declarationStatus: DEDUCTED`, `deductionEnabled: false`, `deductionCompleted: true`. Existing persisted approvals are projected on read, without changing historical certificate snapshots. Manual status and import cannot fabricate completion, and completed shipments cannot be reopened by source status edits. Repeat identical message ID returns the original receipt; a second approval is rejected. No actual financial posting is performed by the mock.
+
+### Customs release control (MOCK only)
+| Method and route | Owner | Required fields (in addition to UUID messageId and string acid) |
+|---|---|---|
+| POST :5090/api/v1/admin/workflow/release-hold | NAFEZA mock | holdReference, holdReason, heldAt |
+| POST :5080/api/v1/workflow/free-zone-decision | D365 via Gateway | holdReference, decisionReference, decision, treasuryReference, amountDue, currency, decidedAt |
+| POST :5080/api/v1/workflow/free-zone-payment | D365 via Gateway | holdReference, decisionReference, treasuryReference, paymentReference, paidAmount, currency, paidAt |
+| POST :5090/api/v1/admin/workflow/release-resume | NAFEZA mock | holdReference, customsResumeReference, resumedAt |
+All POSTs are key-protected, return receipt on 200, reject invalid payloads with 422 and invalid transitions/references with 409. Same messageId and payload retries return the original receipt; changed payload with the same ID is rejected. GET workflow exposes stage and events; GET shipments, declarations and D365 preview expose releaseProcedure. Payment must match the referenced decision and treasury referral exactly, including total and currency. No partial-payment accumulation; D365 owns financial operations. Customs must explicitly resume before deduction is eligible; one cycle per ACI in this MVP.
