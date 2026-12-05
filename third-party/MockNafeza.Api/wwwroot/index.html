@@ -58,7 +58,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 </section>
 <section class="panel">
  <h2>الرقابة على الإفراج الجمركي</h2>
- <p class="muted">حدد الشحنة في الأعلى. سبب الإيقاف إلزامي، ويصدر القرار والسداد من Dynamics عبر Gateway. بعد السداد تظل الجمارك مسؤولة عن استئناف الإجراءات.</p>
+ <p class="muted">حدد الشحنة في الأعلى. سبب الإيقاف إلزامي. يستقبل المحاكي القرار النهائي من Dynamics بعد اكتمال الإجراءات، وتظل الجمارك مسؤولة عن استئناف الإجراءات.</p>
  <div class="row"><div><label for="holdRef">مرجع الإيقاف</label><input id="holdRef" placeholder="SIM-HOLD-001"/></div><div><label for="holdReason">سبب الإيقاف المؤقت</label><input id="holdReason" maxlength="2000"/></div><button id="releaseHold" type="button">إيقاف مؤقت من الإفراج الجمركي</button></div>
  <div class="row" style="margin-top:12px"><div><label for="resumeRef">مرجع استئناف الإجراءات من الجمارك</label><input id="resumeRef" placeholder="SIM-RESUME-001"/></div><button id="releaseResume" type="button">تأكيد استئناف الإجراءات الجمركية</button></div>
  <p id="releaseSummary" style="white-space:pre-wrap" aria-live="polite">—</p>
@@ -121,9 +121,7 @@ function show(s){
  el("releaseResume").disabled=s.status!=="FREE_ZONE_PROCEDURES_COMPLETED";
  el("releaseSummary").textContent=p?[
  "سبب الإيقاف: "+p.holdReason,"قرار Dynamics: "+(p.decision||"لم يصدر قرار"),
- "مرجع القرار: "+(p.decisionReference||"—"),"الخزينة: "+(p.treasuryReference||"—"),
- "المبلغ المطلوب: "+(p.amountDue??"—")+" "+(p.currency||""),
- "بيانات السداد: "+(p.paymentReference?p.paymentReference+" / "+p.paidAmount+" "+p.currency:"—"),
+ "مرجع القرار: "+(p.decisionReference||"—"),"تاريخ اتخاذ الإجراءات: "+(p.completedAt||"—"),
  "استئناف الجمارك: "+(p.customsResumeReference||"لم يتم التأكيد")].join("\n"):"لا توجد إجراءات رقابية على هذه الشحنة";
 }
 async function load(){
