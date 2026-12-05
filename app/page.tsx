@@ -3,7 +3,8 @@ import {useEffect,useState} from "react";
 import * as XLSX from "xlsx";
 type Item={lineNumber:number;description:string;hsCode:string;invoiceValue:number;currency:string;exchangeRate:number;finalValue:number;originCountry:string};
 type ReleaseProcedure={holdReference:string;holdReason:string;heldAt:string;decisionReference?:string;decision?:string;completedAt?:string;customsResumeReference?:string;customsResumedAt?:string};
-type Sh={releaseProcedure?:ReleaseProcedure|null;acid:string;importerName:string;commercialRegister:string;taxRegistrationNumber?:string;manifestNumber:string;billNumber:string;loadingCountry:string;loadingPort:string;dischargePort:string;shippingDate:string;dischargeDate:string;containers:{number:string;description:string}[];invoiceNumber:string;invoiceValue:number;currency:string;declarationNumber:string;area:string;declarant:string;status:string;items:Item[];quotaCode?:string;declarationDate?:string;deliveryOrder?:string;commodity?:string;workstation?:string;customsFee?:number;declaredValue?:number};
+type Sh={reason?:string|null;releaseProcedure?:ReleaseProcedure|null;acid:string;importerName:string;commercialRegister:string;taxRegistrationNumber?:string;manifestNumber:string;billNumber:string;loadingCountry:string;loadingPort:string;dischargePort:string;shippingDate:string;dischargeDate:string;containers:{number:string;description:string}[];invoiceNumber:string;invoiceValue:number;currency:string;declarationNumber:string;area:string;declarant:string;status:string;items:Item[];quotaCode?:string;declarationDate?:string;deliveryOrder?:string;commodity?:string;workstation?:string;customsFee?:number;declaredValue?:number};
+type QuotaTotal={quotaCode:string;currency:string;totalDeductedAmount:number};
 type Event={time:string;acid:string;action:string;status:string};
 type D365Check={status:"verified"|"failed"|"not_configured";error?:string};
 type ConnectionCheck={state:"idle"|"checking"|"passed"|"failed";gateway:boolean;mock:boolean;detail:string;d365?:D365Check;correlation?:string;checkedAt?:string};
@@ -44,7 +45,7 @@ function integrationError(code:string,status:number):string {
  return (labels[code]||(status===401?"مفتاح Gateway غير صحيح":code||"تعذر الاتصال"))+" (HTTP "+status+")";
 }
 const names:Record<string,string>={SHIPMENT_RECEIVED:"إعادة إرسال الشهادة الجمركية",UNDER_REVIEW:"تحت المراجعة",NOT_READY:"غير جاهز للتخصيم",READY_FOR_DEDUCTION:"جاهز للتخصيم",DEDUCTED:"تم التخصيم",CUSTOMS_RELEASE_HOLD:"إيقاف مؤقت من الإفراج الجمركي",FREE_ZONE_PROCEDURES_COMPLETED:"تم اتخاذ إجراءات المنطقة الحرة"};
-const columns=[["dashboard","لوحة التحكم"],["shipments","الشحنات والاستعلام"],["excel","محاكي Excel"],["status","حالات الإقرار"],["release-control","الرقابة على الإفراج الجمركي"],["workflow","التكامل في الاتجاهين"],["logs","سجل العمليات"],["settings","إعدادات الربط"]] as const;
+const columns=[["dashboard","لوحة التحكم"],["shipments","الشحنات والاستعلام"],["import-quotas","الحصص الاستيرادية"],["excel","محاكي Excel"],["status","حالات الإقرار"],["release-control","الرقابة على الإفراج الجمركي"],["workflow","التكامل في الاتجاهين"],["logs","سجل العمليات"],["settings","إعدادات الربط"]] as const;
 const fileList=[["Shipments","الشحنات والبوليصة والمستورد والسجل التجاري والرقم الضريبي"],["Containers","الحاويات المرتبطة بالشحنة"],["Invoices","الفواتير والقيم والعملات"],["Declarations","الإقرارات والحالة والمنطقة"],["DeclarationItems","أصناف الشهادة الجمركية"]];
 export default function Home(){
  const [releaseFilter,setReleaseFilter]=useState("ALL");
@@ -109,6 +110,33 @@ export default function Home(){
    return()=>{stopped=true;controller.abort();window.clearInterval(timer);window.removeEventListener("focus",updateShipments)};
  },[backendMode]);
  useEffect(()=>{if(tab==="logs"&&backendOnline&&apiKey)void refreshLogs()},[tab,backendOnline,apiKey]);
+ const [quotaTotals,setQuotaTotals]=useState<QuotaTotal[]|null>(null);
+ const [quotaError,setQuotaError]=useState("");
+ useEffect(()=>{
+   if(tab!=="import-quotas"||backendMode!=="MOCK"||!apiKey.trim())return;
+   const controller=new AbortController();
+   let loading=false;
+   setQuotaTotals(null);
+   setQuotaError("");
+   async function refreshQuotaTotals(){
+     if(loading)return;
+     loading=true;
+     try{
+       const response=await fetch("/api/v1/workflow/import-quotas",{
+         headers:{"X-Gateway-Api-Key":apiKey.trim()},cache:"no-store",signal:controller.signal
+       });
+       const data=await response.json();
+       if(!response.ok)throw Error(integrationError(data.error,response.status));
+       if(!Array.isArray(data.quotas))throw Error("استجابة الحصص الاستيرادية غير صالحة");
+       if(!controller.signal.aborted){setQuotaTotals(data.quotas);setQuotaError("");}
+     }catch(error){
+       if(!controller.signal.aborted)setQuotaError(error instanceof Error?error.message:"تعذر تحميل الحصص الاستيرادية");
+     }finally{loading=false;}
+   }
+   void refreshQuotaTotals();
+   const timer=window.setInterval(refreshQuotaTotals,15000);
+   return()=>{controller.abort();window.clearInterval(timer);};
+ },[tab,backendMode,apiKey]);
  const current=ships.find(s=>s.acid===selected),ready=ships.filter(s=>s.status==="READY_FOR_DEDUCTION").length,deducted=ships.filter(s=>s.status==="DEDUCTED").length;
  const held=ships.filter(s=>s.status==="CUSTOMS_RELEASE_HOLD").length,proceduresCompleted=ships.filter(s=>s.status==="FREE_ZONE_PROCEDURES_COMPLETED").length;
  const releaseRows=ships.filter(s=>s.releaseProcedure && (releaseFilter==="ALL"|| (releaseFilter==="RESUMED"?!!s.releaseProcedure.customsResumeReference:s.status===releaseFilter)) && [s.acid,s.importerName,s.commercialRegister,s.taxRegistrationNumber,s.releaseProcedure.holdReason,s.releaseProcedure.decision,s.releaseProcedure.holdReference].some(v=>String(v||"").toLowerCase().includes(releaseSearch.trim().toLowerCase())));
@@ -265,6 +293,7 @@ export default function Home(){
  const [workflowJson,setWorkflowJson]=useState("");
  const [workflowResult,setWorkflowResult]=useState("");
  const [workflowBusy,setWorkflowBusy]=useState(false);
+ const [resendReason,setResendReason]=useState("");
  const [certificateRevision,setCertificateRevision]=useState(1);
  const [certificateNumber,setCertificateNumber]=useState("SIM-CERT-001");
  function sampleWorkflow(){
@@ -277,7 +306,7 @@ export default function Home(){
     {...common,legalEntity:"EG01",importPermitNumber:"SIM-PERMIT-001",importDeclarationNumber:"SIM-IMPORT-001",paymentReference:"SIM-PAY-001",paidAmount:100,currency:"EGP",approvedAt:new Date().toISOString()}:
     workflowOp==="discrepancies"?
     {...common,certificateNumber,revision:certificateRevision,reason:"اختلاف في وصف الصنف - اختبار",fields:["items[0].description"]}:
-    {...common,certificateNumber,revision:certificateRevision,importPermitNumber:"SIM-PERMIT-001",transactionId:"SIM-D365-TXN-001",quotaCode:"SIM-Q-76041",customsAcceptedValue:2512400,rationedValue:1000,deductedAmount:1000,remainingQuota:5000,currency:"EGP",approvedAt:new Date().toISOString()};
+    {...common,certificateNumber,revision:certificateRevision,importPermitNumber:"SIM-PERMIT-001",transactionId:"SIM-D365-TXN-001",quotaCode:target?.quotaCode||"",customsAcceptedValue:2512400,rationedValue:1000,deductedAmount:1000,remainingQuota:5000,currency:"EGP",approvedAt:new Date().toISOString()};
    setWorkflowJson(JSON.stringify(sample,null,2));
  }
  async function runWorkflow(action:string,write=false){
@@ -288,7 +317,11 @@ export default function Home(){
    setWorkflowBusy(true);setWorkflowResult("");
    try{
      let body:string|undefined;
-     if(write){
+     if(write&&action==="shipment-status"){
+       const reason=resendReason.trim();
+       if(!reason||reason.length>2000)throw Error("أدخل سبب إعادة إرسال الشهادة الجمركية بحد أقصى 2000 حرف");
+       body=JSON.stringify({acid:key,status:"SHIPMENT_RECEIVED",reason,messageId:crypto.randomUUID()});
+     }else if(write){
        const parsed=JSON.parse(workflowJson);
        if(parsed.acid!==key)throw Error("ACI داخل JSON لا يطابق ACI المحدد");
        body=JSON.stringify(parsed);
@@ -308,7 +341,13 @@ export default function Home(){
      }
      setWorkflowResult(JSON.stringify({...d,httpStatus:r.status},null,2));
      if(d.certificate){setCertificateNumber(d.certificate.certificateNumber);setCertificateRevision(d.certificate.revision);}
-     if(r.ok && write && ["deduction-approval","free-zone-completion"].includes(action)){
+     if(r.ok && write && ["deduction-approval","free-zone-completion","shipment-status"].includes(action)){
+       if(action==="shipment-status"){
+         setResendReason("");
+         setShips(rows=>rows.map(s=>s.acid===key?{...s,status:d.status,reason:d.reason}:s));
+         setMsg("تم إرسال طلب إعادة إرسال الشهادة الجمركية وسببه إلى بوابة نافذة");
+         return;
+       }
        const fresh=await fetch("/api/v1/shipments",{cache:"no-store"}).catch(()=>null);
        if(fresh?.ok){
          const list=await fresh.json();
@@ -323,23 +362,42 @@ export default function Home(){
  const field=(k:string,v:unknown)=><div className="detail" key={k}><span>{k}</span><b>{String(v||"—")}</b></div>;
  const table=(list:Sh[])=><div className="table-wrap"><table><thead><tr><th>ACID</th><th>اسم المستورد</th><th>السجل التجاري</th><th>رقم التسجيل الضريبي</th><th>البوليصة</th><th>الفاتورة</th><th>الحالة</th><th>تفاصيل</th></tr></thead><tbody>{list.map(s=><tr key={s.acid}><td>{s.acid}</td><td>{s.importerName}</td><td>{s.commercialRegister}</td><td dir="ltr">{s.taxRegistrationNumber||"غير متوفر"}</td><td>{s.billNumber}</td><td>{s.invoiceValue} {s.currency}</td><td>{statusPill(s.status)}</td><td><button className="link" onClick={()=>{setSelected(s.acid);setTab("shipments");log(s.acid,"SHIPMENT_VIEW")}}>عرض ←</button></td></tr>)}</tbody></table></div>;
  return <div className="shell"><aside><h2>NAFEZA</h2><small>INTEGRATION GATEWAY</small><nav>{columns.map(([id,label])=><button key={id} className={tab===id?"active":""} onClick={()=>{setTab(id);setMsg("")}}>{label}</button>)}</nav><div style={{marginTop:50,fontSize:12}}>● .NET API Integration Mode</div></aside><main><header><span>الجهاز التنفيذي للمنطقة الحرة / Integration Gateway</span><strong>{backendMode==="MOCK"?"THIRD-PARTY MOCK":backendMode}</strong></header><div className="body"><div className="heading"><div><h1>{columns.find(x=>x[0]===tab)?.[1]}</h1><p>منصة ربط نافذة مع Dynamics 365 Finance & Operations</p></div><span className="badge">بيئة اختبار – بدون ربط حي</span></div>{msg&&<div className="notice">{msg}</div>}
- {tab==="dashboard"&&<><div className="stats"><div className="stat"><span>إجمالي الشحنات</span><b>{ships.length}</b></div><div className="stat"><span>جاهز للتخصيم</span><b>{ready}</b></div><div className="stat"><span>تم التخصيم</span><b>{deducted}</b></div><div className="stat"><span>إيقاف مؤقت</span><b>{held}</b></div><div className="stat"><span>تم اتخاذ إجراءات المنطقة الحرة</span><b>{proceduresCompleted}</b></div><div className="stat"><span>غير جاهز</span><b>{ships.length-ready-deducted-held-proceduresCompleted}</b></div><div className="stat"><span>عمليات التكامل</span><b>{logs.length}</b></div></div><div className="columns"><div className="card"><h3>استعلام سريع برقم ACID</h3><p className="muted">استعلام ACI من  {backendMode==="MOCK"?"خدمة Mock NAFEZA الخارجية":"بيانات المحاكاة"} — رقم مكون من 19 خانة</p><div className="search"><input aria-label="ACI ID" dir="ltr" inputMode="numeric" value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()} placeholder="ACID"/><button className="primary" disabled={lookupBusy} onClick={lookup}>{lookupBusy?"جاري الاستعلام...":"استعلام ACI"}</button></div></div><div className="card"><h3>حالة قنوات الاتصال</h3><div className="statusrow"><span>ASP.NET Core Backend</span>{backendOnline?"متصل":"غير متصل"}</div><div className="statusrow"><span>NAFEZA Mock (آخر اختبار)</span>{connection.mock?"Verified":"Not verified"}</div><div className="statusrow"><span>NAFEZA Live API</span>غير متصل</div><div className="statusrow"><span>Dynamics 365 F&O</span>{dynamicsStatus(connection.d365)}</div></div></div><div className="card"><h3>الشحنات المتاحة</h3>{table(ships)}</div></>}
- {tab==="shipments"&&<><div className="card"><h3>الاستعلام عن رقم ACI / ACID</h3><div className="search"><input aria-label="ACI ID" dir="ltr" inputMode="numeric" value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()}/><button className="primary" disabled={lookupBusy} onClick={lookup}>{lookupBusy?"جاري الاستعلام...":"استعلام ACI"}</button></div></div><div className="card"><h3>الشحنات</h3>{table(ships)}</div>{current?<div className="card"><h3>تفاصيل الشحنة {current.acid}</h3>{statusPill(current.status)}<div className="details">{[["المستورد",current.importerName],["السجل التجاري",current.commercialRegister],["رقم التسجيل الضريبي",current.taxRegistrationNumber||"غير متوفر"],["المانيفستو",current.manifestNumber],["البوليصة",current.billNumber],["دولة الشحن",current.loadingCountry],["ميناء الشحن",current.loadingPort],["ميناء التفريغ",current.dischargePort],["تاريخ الشحن",current.shippingDate],["تاريخ التفريغ",current.dischargeDate],["الفاتورة",current.invoiceNumber],["القيمة",current.invoiceValue+" "+current.currency],["رقم الإقرار",current.declarationNumber],["كود الحصة",current.quotaCode],["إذن التسليم",current.deliveryOrder],["المشمول",current.commodity],["تاريخ الإقرار",current.declarationDate],["محطة العمل",current.workstation],["رسوم الخدمات (تجريبية)",current.customsFee],["القيمة المقر عنها (تجريبية)",current.declaredValue],["كود العملة من المصدر (غير مفسّر)",current.currency],...(current.releaseProcedure?[["سبب الإيقاف",current.releaseProcedure.holdReason],["مرجع الإيقاف",current.releaseProcedure.holdReference],["قرار Dynamics",current.releaseProcedure.decision],["مرجع القرار",current.releaseProcedure.decisionReference],["تاريخ اكتمال الإجراءات",current.releaseProcedure.completedAt],["مرجع استئناف الجمارك",current.releaseProcedure.customsResumeReference]]:[])].map(([k,v])=>field(String(k),v))}</div><h3>الحاويات</h3><div className="table-wrap"><table><thead><tr><th>رقم الحاوية</th><th>الوصف</th></tr></thead><tbody>{current.containers.map((c,i)=><tr key={i}><td>{c.number}</td><td>{c.description}</td></tr>)}</tbody></table></div><h3 style={{marginTop:25}}>أصناف الشهادة الجمركية</h3><div className="table-wrap"><table><thead><tr><th>الصنف</th><th>البند</th><th>القيمة</th><th>العملة</th><th>التحويل</th><th>القيمة النهائية</th><th>المنشأ</th></tr></thead><tbody>{current.items.map(i=><tr key={i.lineNumber}><td>{i.description}</td><td>{i.hsCode}</td><td>{i.invoiceValue}</td><td>{i.currency}</td><td>{i.exchangeRate}</td><td>{i.finalValue}</td><td>{i.originCountry}</td></tr>)}</tbody></table></div></div>:<div className="card">لا توجد شحنة بالرقم المحدد</div>}</>}
+ {tab==="dashboard"&&<><div className="stats"><div className="stat"><span>إجمالي الشحنات</span><b>{ships.length}</b></div><div className="stat"><span>جاهز للتخصيم</span><b>{ready}</b></div><div className="stat deducted-stat"><span>تم التخصيم</span><b>{deducted}</b></div><div className="stat"><span>إيقاف مؤقت</span><b>{held}</b></div><div className="stat"><span>تم اتخاذ إجراءات المنطقة الحرة</span><b>{proceduresCompleted}</b></div><div className="stat"><span>غير جاهز</span><b>{ships.length-ready-deducted-held-proceduresCompleted}</b></div><div className="stat"><span>عمليات التكامل</span><b>{logs.length}</b></div></div><div className="columns"><div className="card"><h3>استعلام سريع برقم ACID</h3><p className="muted">استعلام ACI من  {backendMode==="MOCK"?"خدمة Mock NAFEZA الخارجية":"بيانات المحاكاة"} — رقم مكون من 19 خانة</p><div className="search"><input aria-label="ACI ID" dir="ltr" inputMode="numeric" value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()} placeholder="ACID"/><button className="primary" disabled={lookupBusy} onClick={lookup}>{lookupBusy?"جاري الاستعلام...":"استعلام ACI"}</button></div></div><div className="card"><h3>حالة قنوات الاتصال</h3><div className="statusrow"><span>ASP.NET Core Backend</span>{backendOnline?"متصل":"غير متصل"}</div><div className="statusrow"><span>NAFEZA Mock (آخر اختبار)</span>{connection.mock?"Verified":"Not verified"}</div><div className="statusrow"><span>NAFEZA Live API</span>غير متصل</div><div className="statusrow"><span>Dynamics 365 F&O</span>{dynamicsStatus(connection.d365)}</div></div></div><div className="card"><h3>الشحنات المتاحة</h3>{table(ships)}</div></>}
+ {tab==="shipments"&&<><div className="card"><h3>الاستعلام عن رقم ACI / ACID</h3><div className="search"><input aria-label="ACI ID" dir="ltr" inputMode="numeric" value={acid} onChange={e=>setAcid(e.target.value)} onKeyDown={e=>e.key==="Enter"&&lookup()}/><button className="primary" disabled={lookupBusy} onClick={lookup}>{lookupBusy?"جاري الاستعلام...":"استعلام ACI"}</button></div></div><div className="card"><h3>الشحنات</h3>{table(ships)}</div>{current?<div className="card"><h3>تفاصيل الشحنة {current.acid}</h3>{statusPill(current.status)}<div className="details">{[["المستورد",current.importerName],["السجل التجاري",current.commercialRegister],["رقم التسجيل الضريبي",current.taxRegistrationNumber||"غير متوفر"],["المانيفستو",current.manifestNumber],["البوليصة",current.billNumber],["دولة الشحن",current.loadingCountry],["ميناء الشحن",current.loadingPort],["ميناء التفريغ",current.dischargePort],["تاريخ الشحن",current.shippingDate],["تاريخ التفريغ",current.dischargeDate],["الفاتورة",current.invoiceNumber],["القيمة",current.invoiceValue+" "+current.currency],["رقم الإقرار",current.declarationNumber],["كود الحصة",current.quotaCode],...(current.status==="SHIPMENT_RECEIVED"&&current.reason?[["السبب",current.reason]]:[]),["إذن التسليم",current.deliveryOrder],["المشمول",current.commodity],["تاريخ الإقرار",current.declarationDate],["محطة العمل",current.workstation],["رسوم الخدمات (تجريبية)",current.customsFee],["القيمة المقر عنها (تجريبية)",current.declaredValue],["كود العملة من المصدر (غير مفسّر)",current.currency],...(current.releaseProcedure?[["سبب الإيقاف",current.releaseProcedure.holdReason],["مرجع الإيقاف",current.releaseProcedure.holdReference],["قرار Dynamics",current.releaseProcedure.decision],["مرجع القرار",current.releaseProcedure.decisionReference],["تاريخ اكتمال الإجراءات",current.releaseProcedure.completedAt],["مرجع استئناف الجمارك",current.releaseProcedure.customsResumeReference]]:[])].map(([k,v])=>field(String(k),v))}</div><h3>الحاويات</h3><div className="table-wrap"><table><thead><tr><th>رقم الحاوية</th><th>الوصف</th></tr></thead><tbody>{current.containers.map((c,i)=><tr key={i}><td>{c.number}</td><td>{c.description}</td></tr>)}</tbody></table></div><h3 style={{marginTop:25}}>أصناف الشهادة الجمركية</h3><div className="table-wrap"><table><thead><tr><th>الصنف</th><th>البند</th><th>القيمة</th><th>العملة</th><th>التحويل</th><th>القيمة النهائية</th><th>المنشأ</th></tr></thead><tbody>{current.items.map(i=><tr key={i.lineNumber}><td>{i.description}</td><td>{i.hsCode}</td><td>{i.invoiceValue}</td><td>{i.currency}</td><td>{i.exchangeRate}</td><td>{i.finalValue}</td><td>{i.originCountry}</td></tr>)}</tbody></table></div></div>:<div className="card">لا توجد شحنة بالرقم المحدد</div>}</>}
  {tab==="excel"&&<div className="columns"><div className="card"><h3>رفع Excel لمحاكاة نافذة</h3><label className="upload">اضغط لاختيار ملف Excel<br/><br/><small>XLSX / XLS</small><input hidden type="file" accept=".xlsx,.xls" onChange={e=>e.target.files?.[0]&&upload(e.target.files[0])}/></label><button className="outline" onClick={tmpl}>تنزيل نموذج Excel</button>{preview.length>0&&<><p>معاينة {preview.length} شحنة</p>{table(preview)}<button className="primary" onClick={importData}>اعتماد الاستيراد إلى المحاكي</button></>}</div><div className="card"><h3>أوراق ملف Excel</h3>{fileList.map(([a,b])=><div className="statusrow" key={a}><b>{a}</b><span className="muted">{b}</span></div>)}<p className="muted">ملفات Excel تُقرأ في المتصفح ثم تُرسل إلى .NET API عند الضغط على اعتماد الاستيراد. لا يوجد اتصال حي بنافذة أو Dynamics.</p></div></div>}
  {tab==="status"&&<div className="columns"><div className="card"><h3>محاكاة تحديث حالة الإقرار</h3><p>اختر الشحنة</p><select value={selected} onChange={e=>setSelected(e.target.value)}>{ships.map(s=><option value={s.acid} key={s.acid}>{s.acid} — {s.importerName}</option>)}</select><p>الحالة الحالية: {current?statusPill(current.status):"غير موجود"}</p><div className="actions"><button className="outline" disabled={!!current&&["DEDUCTED","CUSTOMS_RELEASE_HOLD","FREE_ZONE_PROCEDURES_COMPLETED"].includes(current.status)} onClick={()=>status("UNDER_REVIEW")}>تحت المراجعة</button><button className="outline" disabled={current?.status==="DEDUCTED"} onClick={()=>status("NOT_READY")}>غير جاهز</button><button className="primary" disabled={current?.status==="DEDUCTED"} onClick={()=>status("READY_FOR_DEDUCTION")}>جاهز للتخصيم</button></div></div><div className="card"><h3>التحقق من شروط الجاهزية</h3><div className="statusrow">ACID <span>{current?.acid?"✓":"✕"}</span></div><div className="statusrow">رقم الإقرار <span>{current?.declarationNumber?"✓":"✕"}</span></div><div className="statusrow">أصناف الشهادة <span>{current?.items.length?"✓":"✕"}</span></div><div className="statusrow">حالة الجاهزية <span>{current?.status==="READY_FOR_DEDUCTION"?"✓":"✕"}</span></div><p className="muted">تظهر حالة تم التخصيم بعد قبول اعتماد Dynamics التجريبي، ولا تعني تنفيذ قيد مالي حقيقي.</p></div></div>}
  {tab==="release-control"&&<><div className="stats"><div className="stat"><span>إيقاف مؤقت من الإفراج الجمركي</span><b>{held}</b></div><div className="stat"><span>تم اتخاذ إجراءات المنطقة الحرة</span><b>{proceduresCompleted}</b></div></div><div className="card"><h3>الرقابة على الإفراج الجمركي</h3><p className="muted">القرارات النهائية الواردة من Dynamics. اكتمال إجراءات المنطقة الحرة لا يساوي الإفراج الجمركي؛ تنتظر الشحنة تأكيد الجمارك.</p><div className="search"><select aria-label="فلتر حالة الإفراج" value={releaseFilter} onChange={e=>setReleaseFilter(e.target.value)}><option value="ALL">جميع حالات الرقابة</option><option value="CUSTOMS_RELEASE_HOLD">إيقاف مؤقت من الإفراج الجمركي</option><option value="FREE_ZONE_PROCEDURES_COMPLETED">تم اتخاذ إجراءات المنطقة الحرة</option><option value="RESUMED">تم استئناف الإجراءات الجمركية</option></select><input aria-label="بحث الرقابة" placeholder="ACI / المتعامل / سبب الإيقاف" value={releaseSearch} onChange={e=>setReleaseSearch(e.target.value)}/></div><p>عدد النتائج: {releaseRows.length}</p><div className="table-wrap"><table><thead><tr><th>ACI</th><th>المتعامل</th><th>الحالة</th><th>سبب الإيقاف</th><th>قرار Dynamics</th><th>تاريخ اتخاذ الإجراءات</th><th>الإجراءات</th></tr></thead><tbody>{releaseRows.map(s=>{const p=s.releaseProcedure!;return <tr key={s.acid}><td dir="ltr">{s.acid}</td><td>{s.importerName}</td><td>{statusPill(s.status)}</td><td>{p.holdReason}<br/><small>{p.holdReference}</small></td><td>{p.decision||"لم يصدر قرار"}<br/><small>{p.decisionReference}</small></td><td>{p.completedAt?new Date(p.completedAt).toLocaleString("ar-EG"):"—"}</td><td><button className="link" onClick={()=>{setSelected(s.acid);setTab("shipments")}}>تفاصيل</button>{s.status==="CUSTOMS_RELEASE_HOLD"&&<button className="link" onClick={()=>{setWorkflowAci(s.acid);setWorkflowOp("free-zone-completion");setWorkflowJson("");setWorkflowResult("");setTab("workflow")}}>إرسال القرار النهائي (محاكاة)</button>}</td></tr>})}{!releaseRows.length&&<tr><td colSpan={7}>لا توجد شحنات مطابقة للفلتر</td></tr>}</tbody></table></div></div></>}
+ {tab==="import-quotas"&&<div className="card">
+   <h3>الحصص الاستيرادية</h3>
+   <p className="muted">إجمالي المبالغ المعتمدة الواردة من Dynamics في بيئة الاختبار لكل كود حصة وعملة.</p>
+   {backendMode!=="MOCK"?<p>الحصص الاستيرادية متاحة في وضع MOCK.</p>:
+    !apiKey.trim()?<p>أدخل مفتاح Gateway من إعدادات الربط لعرض الحصص.</p>:
+    quotaError?<p role="alert">{quotaError}</p>:
+    !quotaTotals?<p role="status">جاري تحميل الحصص…</p>:
+    !quotaTotals.length?<p>لا توجد مبالغ تخصيم معتمدة.</p>:
+    <div className="table-wrap"><table><thead><tr><th>كود الحصة</th><th>العملة</th><th>إجمالي التخصيم</th></tr></thead>
+    <tbody>{quotaTotals.map(q=><tr key={q.quotaCode+"|"+q.currency}><td dir="ltr">{q.quotaCode}</td><td>{q.currency}</td><td>{q.totalDeductedAmount.toLocaleString("ar-EG",{maximumFractionDigits:20})}</td></tr>)}</tbody>
+    </table></div>}
+ </div>}
  {tab==="workflow"&&<div className="columns">
  <div className="card"><h3>اختبار دورة الربط (محاكاة طلبات Dynamics)</h3>
  <p className="muted">نافذة هي مصدر الشهادة، وDynamics هو مصدر الاعتماد المالي. هذه الشاشة لا تنفذ سدادًا أو تخصيمًا. استخدم مفتاح Gateway من الإعدادات ووضع MOCK.</p>
- <label>ACI ID</label><input value={workflowAci} onChange={e=>{setWorkflowAci(e.target.value);setWorkflowResult("");setWorkflowJson("")}} style={{width:"100%",padding:10,margin:"8px 0"}}/>
+ <label htmlFor="workflow-aci">ACI ID</label><input id="workflow-aci" disabled={workflowBusy} value={workflowAci} onChange={e=>{setWorkflowAci(e.target.value);setWorkflowResult("");setWorkflowJson("");setResendReason("")}} style={{width:"100%",padding:10,margin:"8px 0"}}/>
  <div className="actions"><button className="outline" disabled={workflowBusy} onClick={()=>runWorkflow("status")}>عرض حالة الدورة</button><button className="outline" disabled={workflowBusy} onClick={()=>runWorkflow("certificate")}>استلام الشهادة</button></div>
  <h3 style={{marginTop:20}}>إرسال رسالة من Dynamics إلى نافذة</h3>
- <select value={workflowOp} onChange={e=>{setWorkflowOp(e.target.value);setWorkflowJson("")}} style={{width:"100%"}}>
+ <select aria-label="نوع الرسالة" disabled={workflowBusy} value={workflowOp} onChange={e=>{setWorkflowOp(e.target.value);setWorkflowJson("");setResendReason("")}} style={{width:"100%"}}>
  <option value="payment-approval">اعتماد الإقرار بعد السداد</option><option value="discrepancies">إرسال عدم المطابقة</option><option value="deduction-approval">اعتماد التخصيم النهائي</option><option value="free-zone-completion">القرار النهائي – تم اتخاذ إجراءات المنطقة الحرة</option>
+ <option value="shipment-status">إعادة إرسال الشهادة الجمركية</option>
  </select>
+ {workflowOp==="shipment-status"?<form onSubmit={e=>{e.preventDefault();void runWorkflow("shipment-status",true)}}>
+ <label htmlFor="resend-reason">السبب</label>
+ <textarea id="resend-reason" required maxLength={2000} rows={3} disabled={workflowBusy} value={resendReason} onChange={e=>setResendReason(e.target.value)} style={{width:"100%",font:"inherit"}}/>
+ <button className="primary" disabled={workflowBusy||!resendReason.trim()}>إعادة إرسال الشهادة الجمركية</button>
+ </form>:<>
  <div className="actions"><button className="outline" onClick={sampleWorkflow}>توليد JSON تجريبي</button><button className="primary" disabled={workflowBusy||!workflowJson} onClick={()=>runWorkflow(workflowOp,true)}>إرسال الرسالة إلى المحاكي</button></div>
  <textarea aria-label="Integration JSON" value={workflowJson} onChange={e=>setWorkflowJson(e.target.value)} rows={16} dir="ltr" style={{width:"100%",fontFamily:"monospace",fontSize:12,marginTop:12}}/>
  <p className="muted">لا تغيّر messageId عند إعادة محاولة إرسال نفس الرسالة. استخدم معرفًا جديدًا لعملية مختلفة.</p>
+ </>}
  </div><div className="card"><h3>نتيجة التكامل وسجل الاعتمادات</h3><p className="muted">حالة HTTP والاستجابة من مصدر البيانات الخارجي.</p><pre dir="ltr" style={{fontSize:12,textAlign:"left",whiteSpace:"pre-wrap",wordBreak:"break-word",maxHeight:800,overflow:"auto"}}>{workflowResult||"—"}</pre></div>
  </div>}
  {tab==="logs"&&<div className="card"><h3>سجل عمليات المحاكي</h3><div className="table-wrap"><table><thead><tr><th>الوقت</th><th>ACID</th><th>العملية</th><th>النتيجة</th></tr></thead><tbody>{logs.map((e,i)=><tr key={i}><td>{e.time}</td><td>{e.acid}</td><td>{e.action}</td><td>{e.status}</td></tr>)}</tbody></table></div></div>}

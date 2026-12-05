@@ -12,7 +12,7 @@ public sealed record FreeZonePaymentNotice(Guid MessageId, string Acid, string H
     string TreasuryReference, string PaymentReference, decimal PaidAmount, string Currency, DateTimeOffset PaidAt);
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record FreeZoneCompletionNotice(Guid MessageId, string Acid, string HoldReference,
-    string DecisionReference, string Decision, DateTimeOffset CompletedAt);
+    string DecisionReference, string Decision, DateTimeOffset? CompletedAt);
 public sealed record ReleaseResumeNotice(Guid MessageId, string Acid, string HoldReference, string CustomsResumeReference, DateTimeOffset ResumedAt);
 public sealed record PaymentApproval(Guid MessageId, string Acid, string LegalEntity,
     string ImportPermitNumber, string ImportDeclarationNumber, string PaymentReference,
@@ -23,6 +23,7 @@ public sealed record DeductionApproval(Guid MessageId, string Acid, string Certi
     int Revision, string ImportPermitNumber, string TransactionId, string QuotaCode,
     decimal CustomsAcceptedValue, decimal RationedValue, decimal DeductedAmount,
     decimal RemainingQuota, string Currency, DateTimeOffset ApprovedAt);
+public sealed record QuotaDeductionTotal(string QuotaCode, string Currency, decimal TotalDeductedAmount);
 public sealed record CertificatePublish(Guid MessageId, string Acid, string CertificateNumber,
     int Revision, string PreliminaryNumber, string Date46, string InterestedParty,
     string? CorrectionNote);
@@ -108,25 +109,32 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
     }
     // Project the durable D365 approval onto the current source shipment without
     // altering the immutable published certificate or duplicating persisted state.
-    private MockShipment WithDeductionStatus(MockShipment s)
+    private MockShipment WithWorkflowStatus(MockShipment s)
     {
         if (cases.TryGetValue(s.Acid, out var c))
         {
             if (c.ReleaseHold is { } hold)
             {
-                var d = c.Completion;
+                var completed = c.Completion;
+                var draft = completed is null
+                    ? c.Messages.LastOrDefault(m => m.Operation == "FREE_ZONE_DECISION_DRAFT")
+                    : null;
+                var decision = completed ?? (draft is null
+                    ? null
+                    : JsonSerializer.Deserialize<FreeZoneCompletionNotice>(draft.Body, json));
                 s.ReleaseProcedure = new(hold.HoldReference,hold.HoldReason,hold.HeldAt,
-                    d?.DecisionReference,d?.Decision,d?.CompletedAt,c.ReleaseResume?.CustomsResumeReference,c.ReleaseResume?.ResumedAt);
+                    decision?.DecisionReference,decision?.Decision,completed?.CompletedAt,c.ReleaseResume?.CustomsResumeReference,c.ReleaseResume?.ResumedAt);
             }
             if (c.Deduction != null) s.Status = "DEDUCTED";
             else if (c.ReleaseBlocked) s.Status = c.Completion != null ? "FREE_ZONE_PROCEDURES_COMPLETED" : "CUSTOMS_RELEASE_HOLD";
         }
+        if (s.Status != "SHIPMENT_RECEIVED") s.Reason = null;
         return s;
     }
     public async Task<IReadOnlyList<MockShipment>> ListShipments(CancellationToken ct)
     {
         await mutex.WaitAsync(ct);
-        try { return (await shipments.ListAsync(ct)).Select(WithDeductionStatus).ToList(); }
+        try { return (await shipments.ListAsync(ct)).Select(WithWorkflowStatus).ToList(); }
         finally { mutex.Release(); }
     }
     public async Task<MockShipment?> FindShipment(string acid, CancellationToken ct)
@@ -135,11 +143,25 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
         try
         {
             var s = await shipments.FindAsync(acid, ct);
-            return s is null ? null : WithDeductionStatus(s);
+            return s is null ? null : WithWorkflowStatus(s);
         }
         finally { mutex.Release(); }
     }
-    public async Task<bool> ChangeSourceStatus(string acid, string status, CancellationToken ct)
+    public async Task<IReadOnlyList<QuotaDeductionTotal>> ListQuotaTotals(CancellationToken ct)
+    {
+        await mutex.WaitAsync(ct);
+        try
+        {
+            return cases.Values.Select(c => c.Deduction).OfType<DeductionApproval>()
+                .GroupBy(d => (QuotaCode: d.QuotaCode.Trim(), d.Currency))
+                .OrderBy(g => g.Key.QuotaCode, StringComparer.Ordinal)
+                .ThenBy(g => g.Key.Currency, StringComparer.Ordinal)
+                .Select(g => new QuotaDeductionTotal(g.Key.QuotaCode, g.Key.Currency, g.Sum(d => d.DeductedAmount)))
+                .ToList();
+        }
+        finally { mutex.Release(); }
+    }
+    public async Task<bool> ChangeSourceStatus(string acid, string status, string? reason, CancellationToken ct)
     {
         await mutex.WaitAsync(ct);
         try
@@ -147,7 +169,7 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
             if (cases.TryGetValue(acid, out var c) && c.Deduction != null)
                 throw new WorkflowError(409,"DEDUCTION_ALREADY_APPROVED");
             if (c?.ReleaseBlocked == true) throw new WorkflowError(409,"CUSTOMS_RELEASE_HOLD_ACTIVE");
-            return await shipments.ChangeStatusAsync(acid,status,ct);
+            return await shipments.ChangeStatusAsync(acid,status,reason,ct);
         }
         finally { mutex.Release(); }
     }
@@ -233,6 +255,8 @@ public static class CustomsWorkflowEndpoints
     }
     public static void MapCustomsWorkflow(this RouteGroupBuilder api)
     {
+        api.MapGet("/workflow/import-quotas", (CustomsWorkflowStore db, CancellationToken ct) =>
+            Execute(async () => new { success = true, testOnly = true, quotas = await db.ListQuotaTotals(ct) }));
         api.MapGet("/workflow/{acid}", (string acid,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>{var c=await db.Get(acid,ct);return new {success=true,testOnly=true,
                 c.Acid,c.Stage,c.Payment,c.Certificate,c.Discrepancy,c.Deduction,
@@ -253,11 +277,13 @@ public static class CustomsWorkflowEndpoints
                 c.ReleaseHold=p;
             },ct)));
         api.MapPost("/workflow/free-zone-completion",(FreeZoneCompletionNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
-            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"FREE_ZONE_COMPLETION",p,(c,s)=>{
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,
+                p.CompletedAt.HasValue ? "FREE_ZONE_COMPLETION" : "FREE_ZONE_DECISION_DRAFT",p,(c,s)=>{
                 Check(c.ReleaseBlocked&&c.ReleaseHold!.HoldReference==p.HoldReference,"RELEASE_HOLD_REFERENCE_MISMATCH",409);
                 Check(c.Completion==null,"FREE_ZONE_ALREADY_COMPLETED",409);
-                Check(Has(p.DecisionReference)&&Has(p.Decision,2000)&&Date(p.CompletedAt)&&
-                    p.CompletedAt>=c.ReleaseHold!.HeldAt,"INVALID_FREE_ZONE_COMPLETION");
+                Check(Has(p.DecisionReference)&&Has(p.Decision,2000),"INVALID_FREE_ZONE_COMPLETION");
+                if (p.CompletedAt is not { } completedAt) return;
+                Check(Date(completedAt)&&completedAt>=c.ReleaseHold!.HeldAt,"INVALID_FREE_ZONE_COMPLETION");
                 // Trust the reported ERP-approved outcome; no treasury data crosses this boundary.
                 c.FreeZoneCompletion=p;
             },ct)));
@@ -312,7 +338,8 @@ public static class CustomsWorkflowEndpoints
                     c.Payment!.ImportPermitNumber==p.ImportPermitNumber,"REFERENCE_MISMATCH",409);
                 Check(Has(p.TransactionId)&&Has(p.QuotaCode)&&p.CustomsAcceptedValue>=0&&p.RationedValue>=0&&
                     p.DeductedAmount>=0&&p.RemainingQuota>=0&&Currency(p.Currency)&&Date(p.ApprovedAt),"INVALID_DEDUCTION_APPROVAL");
-                // Store the result reported by D365 only; no quota balance is calculated or posted here.
+                Check(string.IsNullOrWhiteSpace(s.QuotaCode) || s.QuotaCode.Trim() == p.QuotaCode.Trim(),
+                    "QUOTA_CODE_MISMATCH",409);
                 c.Deduction=p;
             },ct)));
     }

@@ -61,7 +61,7 @@ api.MapGet("/declarations/{id}", async Task<IResult> (string id, CustomsWorkflow
 {
     var s = (await workflow.ListShipments(ct)).FirstOrDefault(x => x.DeclarationNumber == id);
     return s is null ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
-        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Items, s.ReleaseProcedure, deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED" });
+        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.Reason, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Items, s.ReleaseProcedure, deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED" });
 });
 
 api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, CustomsWorkflowStore workflow, CancellationToken ct) =>
@@ -74,11 +74,14 @@ api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, Cust
         return Results.Json(new { success = false, error = "DEDUCTION_APPROVAL_REQUIRED" }, statusCode: 409);
     if (!MockValidation.IsStatus(change.Status))
         return Results.Json(new { success = false, error = "INVALID_STATUS" }, statusCode: 422);
+    var reason = change.Status == "SHIPMENT_RECEIVED" ? change.Reason?.Trim() : null;
+    if (change.Status == "SHIPMENT_RECEIVED" && (string.IsNullOrEmpty(reason) || reason.Length > 2000))
+        return Results.Json(new { success = false, error = "INVALID_RESEND_REASON" }, statusCode: 422);
     try
     {
-        var updated = await workflow.ChangeSourceStatus(change.Acid, change.Status, ct);
+        var updated = await workflow.ChangeSourceStatus(change.Acid, change.Status, reason, ct);
         if (!updated) return Results.NotFound(new { success = false, error = "ACI_NOT_FOUND" });
-        return Results.Ok(new { success = true, change.Acid, change.Status,
+        return Results.Ok(new { success = true, change.Acid, change.Status, reason,
             note = "Mock customs status only; no D365 deduction posted" });
     }
     catch (WorkflowError ex)

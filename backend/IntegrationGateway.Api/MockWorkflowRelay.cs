@@ -54,6 +54,9 @@ public static class MockWorkflowRoutes
     private static bool ValidAci(string? acid)=>acid!=null&&Regex.IsMatch(acid,@"\A[0-9]{19}\z");
     public static void MapMockWorkflow(this RouteGroupBuilder api,string mode)
     {
+        api.MapGet("/workflow/import-quotas",(MockWorkflowRelay relay,IShipmentStore db,
+            IConfiguration cfg,HttpContext http,CancellationToken ct)=>
+            Run(mode,cfg,http,db,relay,null,"IMPORT_QUOTA_TOTALS","/api/v1/workflow/import-quotas",null,ct));
         api.MapPost("/workflow/shipment-status",(JsonElement body,MockWorkflowRelay relay,IShipmentStore db,
             IConfiguration cfg,HttpContext http,CancellationToken ct)=>
         {
@@ -85,7 +88,10 @@ public static class MockWorkflowRoutes
                     acid=a.GetString();
                 if(action=="FREE_ZONE_COMPLETION" && (body.ValueKind!=JsonValueKind.Object || body.EnumerateObject().Any(p=>p.Name is not ("messageId" or "acid" or "holdReference" or "decisionReference" or "decision" or "completedAt"))))
                     return Task.FromResult<IResult>(Results.BadRequest(new {success=false,error="INVALID_FREE_ZONE_COMPLETION_FIELDS"}));
-                return Run(mode,cfg,http,db,relay,acid,action,"/api/v1/workflow/"+route,body,ct);
+                var operation=action=="FREE_ZONE_COMPLETION" &&
+                    (!body.TryGetProperty("completedAt",out var completedAt) || completedAt.ValueKind==JsonValueKind.Null)
+                    ? "FREE_ZONE_DECISION_DRAFT" : action;
+                return Run(mode,cfg,http,db,relay,acid,operation,"/api/v1/workflow/"+route,body,ct);
             });
         }
     }
@@ -100,13 +106,15 @@ public static class MockWorkflowRoutes
         var a=Encoding.UTF8.GetBytes(http.Request.Headers["X-Gateway-Api-Key"].ToString());
         var b=Encoding.UTF8.GetBytes(expected);
         if(a.Length!=b.Length||!CryptographicOperations.FixedTimeEquals(a,b))return Results.Unauthorized();
-        if(!ValidAci(acid))return Results.BadRequest(new {success=false,error="INVALID_ACI_FORMAT"});
+        if(action!="IMPORT_QUOTA_TOTALS"&&!ValidAci(acid))
+            return Results.BadRequest(new {success=false,error="INVALID_ACI_FORMAT"});
         if(body.HasValue && (!body.Value.TryGetProperty("messageId",out var id)||
             id.ValueKind!=JsonValueKind.String||!Guid.TryParse(id.GetString(),out var guid)||guid==Guid.Empty))
             return Results.BadRequest(new {success=false,error="MESSAGE_ID_REQUIRED"});
         var correlation=http.Items["CorrelationId"]?.ToString()??Guid.NewGuid().ToString("N");
-        async Task Log(int status)=>await db.AddAuditAsync(new AuditEntry(Guid.NewGuid(),DateTimeOffset.UtcNow,
-            acid!,action,status>=200&&status<300?"ACCEPTED":"FAILED",correlation,"MOCK HTTP "+status),ct);
+        Task Log(int status)=>acid is null ? Task.CompletedTask :
+            db.AddAuditAsync(new AuditEntry(Guid.NewGuid(),DateTimeOffset.UtcNow,
+                acid,action,status>=200&&status<300?"ACCEPTED":"FAILED",correlation,"MOCK HTTP "+status),ct);
         try
         {
             var result=await relay.Relay(route,body,ct);

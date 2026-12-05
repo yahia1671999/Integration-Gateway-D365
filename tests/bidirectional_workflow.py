@@ -53,9 +53,17 @@ assert receipt["status"] == "ACCEPTED"
 assert call(GW, "/workflow/payment-approval", pay)["receiptId"] == receipt["receiptId"]
 call(GW, "/workflow/payment-approval", dict(pay, paidAmount=999), expected=409)
 assert call(MOCK, "/workflow/" + ACI)["stage"] == "PAYMENT_APPROVED"
+resend = msg(status="SHIPMENT_RECEIVED")
+call(GW, "/workflow/shipment-status", resend, expected=422)
+call(GW, "/workflow/shipment-status", dict(resend, reason="   "), expected=422)
+reason = "يرجى تصحيح وصف الصنف"
+assert call(GW, "/workflow/shipment-status", dict(resend, reason=f" {reason} "))["reason"] == reason
+assert call(MOCK, "/shipments/" + ACI)["reason"] == reason
+assert call(GW, "/shipments/" + ACI)["reason"] == reason
 # Customs publishes a versioned snapshot; old status API alone is not publication.
 call(MOCK, "/admin/status", dict(acid=ACI, status="DEDUCTED"), expected=409)
 call(MOCK, "/admin/status", dict(acid=ACI, status="READY_FOR_DEDUCTION"))
+assert call(GW, "/shipments/" + ACI).get("reason") is None
 call(MOCK, "/admin/workflow/publish-certificate", cert)
 read = call(GW, "/workflow/" + ACI + "/certificate")
 assert read["shipment"]["taxRegistrationNumber"] == "010000001"
@@ -80,9 +88,15 @@ assert read["certificate"]["revision"] == 2
 assert read["shipment"]["items"][0]["description"] == "Corrected synthetic item"
 call(GW, "/workflow/deduction-approval", deduction, expected=409)
 deduction["revision"] = 2
+call(GW, "/workflow/import-quotas", expected=401, auth=False)
+call(GW, "/workflow/deduction-approval", dict(deduction, quotaCode="SIM-WRONG-QUOTA"), expected=409)
+assert call(GW, "/workflow/import-quotas")["quotas"] == []
 r = call(GW, "/workflow/deduction-approval", deduction)
 assert call(GW, "/workflow/deduction-approval", deduction)["receiptId"] == r["receiptId"]
 call(GW, "/workflow/deduction-approval", dict(deduction, messageId=str(uuid.uuid4())), expected=409)
+assert call(GW, "/workflow/import-quotas")["quotas"] == [
+    {"quotaCode": "SIM-Q-76041", "currency": "EGP", "totalDeductedAmount": 500}
+]
 final = call(MOCK, "/workflow/" + ACI)
 assert final["stage"] == "DEDUCTION_APPROVED" and final["testOnly"] and final["deductionCompleted"]
 completed = call(GW, "/shipments/" + ACI)
@@ -143,6 +157,15 @@ completion=event(holdReference=hold["holdReference"],decisionReference="SIM-FZ-D
     decision="Synthetic free zone decision",completedAt=(held_at+timedelta(seconds=2)).isoformat())
 resume=event(holdReference=hold["holdReference"],customsResumeReference="SIM-RESUME-060",
     resumedAt=(held_at+timedelta(seconds=3)).isoformat())
+draft=event(holdReference=hold["holdReference"],decisionReference=completion["decisionReference"],
+    decision="Committee notes for review",completedAt=None)
+draft_receipt=call(GW,"/workflow/free-zone-completion",draft)
+assert call(GW,"/workflow/free-zone-completion",draft)["receiptId"]==draft_receipt["receiptId"]
+pending=call(GW,"/shipments/"+HOLD_ACI)
+assert pending["declarationStatus"]=="CUSTOMS_RELEASE_HOLD"
+assert pending["releaseProcedure"]["decision"]==draft["decision"]
+assert pending["releaseProcedure"]["completedAt"] is None
+assert call(GW,"/workflow/"+HOLD_ACI)["freeZoneCompletion"] is None
 call(MOCK,"/admin/workflow/release-resume",resume,expected=409)
 call(GW,"/workflow/free-zone-completion",completion,expected=401,auth=False)
 call(GW,"/workflow/free-zone-completion",dict(completion,holdReference="OTHER"),expected=409)

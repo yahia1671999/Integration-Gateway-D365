@@ -21,6 +21,7 @@ button.outline{border:1px solid #c7dbe9;background:white;color:#0d5d88}
 button.warn{background:#b35c30}button:disabled{opacity:.5;cursor:not-allowed}
 .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:650px}
+.resend-reason{white-space:pre-wrap;overflow-wrap:anywhere;max-width:28ch}
 th,td{padding:14px;border-bottom:1px solid #edf2f7;text-align:right;font-size:13px}th{color:#74879d}
 code{font-family:Consolas,monospace;direction:ltr;display:inline-block}
 pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;background:#f5f8fc;padding:15px;border-radius:9px;font-size:12px;max-height:360px;overflow:auto}
@@ -40,18 +41,20 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 <section class="panel">
   <div class="cols">
     <div><label for="secret">مفتاح الوصول التجريبي (X-Mock-Api-Key)</label><input id="secret" type="password" autocomplete="off" placeholder="أدخل نفس المفتاح المستخدم لتشغيل الخدمة"/></div>
-    <button id="connect" type="button">اتصال وعرض الشحنات</button>
+    <button id="connect" type="button">اتصال وتحديث الشحنات</button>
   </div>
-  <p class="muted">البيانات هنا مستقلة عن Gateway. بعد تحديث شحنة، استخدم بحث ACI في بوابة Integration Gateway لسحب أحدث حالة عبر HTTP.</p>
+  <p class="muted">يتحدّث سجل الشحنات تلقائيًا بعد الاتصال.</p>
   <div id="message" role="status" aria-live="polite"></div>
 </section>
 <section class="panel">
  <div class="summary"><h2>سجل الشحنات</h2><span class="tag" id="count">0 شحنات</span></div>
- <div class="tablewrap"><table><thead><tr><th>ACI</th><th>المستورد</th><th>السجل التجاري</th><th>رقم التسجيل الضريبي</th><th>رقم البوليصة</th><th>حالة الإقرار</th><th>عرض</th></tr></thead><tbody id="rows"><tr><td colspan="7">اضغط اتصال لعرض البيانات</td></tr></tbody></table></div>
+ <div class="tablewrap"><table><thead><tr><th>ACI</th><th>المستورد</th><th>السجل التجاري</th><th>رقم التسجيل الضريبي</th><th>رقم البوليصة</th><th>حالة الإقرار</th><th>سبب إعادة الإرسال</th><th>عرض</th></tr></thead><tbody id="rows"><tr><td colspan="8">اضغط اتصال لعرض البيانات</td></tr></tbody></table></div>
 </section>
 <section class="panel">
  <h2>بيانات الشحنة وتعديل الحالة</h2>
  <div class="row"><div><label>رقم ACI</label><input id="aci" dir="ltr" placeholder="19 digits" maxlength="19"/></div><button id="lookup" type="button">استعلام</button><div><label for="status">الحالة الجديدة</label><select id="status"><option value="NOT_READY">غير جاهز</option><option value="SHIPMENT_RECEIVED">إعادة إرسال الشهادة الجمركية</option><option value="UNDER_REVIEW">تحت المراجعة</option><option value="READY_FOR_DEDUCTION">جاهز للتخصيم</option><option value="CUSTOMS_RELEASE_HOLD" disabled>إيقاف مؤقت من الإفراج الجمركي</option><option value="FREE_ZONE_PROCEDURES_COMPLETED" disabled>تم اتخاذ إجراءات المنطقة الحرة</option><option value="DEDUCTED" disabled>تم التخصيم (بعد الاعتماد)</option></select></div><button id="save" type="button">حفظ حالة الإقرار</button></div>
+ <div id="resendReasonField" hidden style="margin-top:12px"><label for="resendReason">سبب إعادة الإرسال</label><input id="resendReason" maxlength="2000"/></div>
+ <p id="receivedResendReason" hidden aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
  <div class="row" style="margin-top:16px"><div><label for="taxRegistration">رقم التسجيل الضريبي (9 أرقام)</label><input id="taxRegistration" dir="ltr" inputmode="numeric" placeholder="010000001"/></div><button id="saveTaxRegistration" type="button">حفظ الرقم الضريبي للشحنة</button></div>
  <p class="muted">تعديل بيانات الاختبار في مصدر الشحنة فقط؛ لا يغير نسخة شهادة منشورة. أعد الاستعلام من Gateway.</p>
  <pre id="details">—</pre>
@@ -91,53 +94,109 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 (function(){
 const el=id=>document.getElementById(id);
 let cache=[];
+let connectedKey=null;
+let viewedAci=null;
+let loadVersion=0;
+let loading=false;
 function message(t,ok){el("message").textContent=t;el("message").className=ok?"good":"bad"}
-async function call(path,method="GET",payload){
+async function call(path,method="GET",payload,quiet=false){
   const key=el("secret").value.trim();
   if(!key){message("أدخل مفتاح المحاكي أولًا",false);throw Error("Missing API key")}
   const res=await fetch("/api/v1"+path,{method,headers:{"X-Mock-Api-Key":key,...(payload?{"Content-Type":"application/json"}:{})},body:payload?JSON.stringify(payload):undefined,cache:"no-store"});
   const body=await res.json();
-  if(!res.ok){message("HTTP "+res.status+": "+(body.error||"Request failed"),false);throw Error(body.error||String(res.status))}
+  if(!res.ok){if(!quiet)message("HTTP "+res.status+": "+(body.error||"Request failed"),false);throw Error(body.error||String(res.status))}
   return body;
 }
 function td(tr,val){const e=document.createElement("td");e.textContent=val??"";tr.appendChild(e);return e}
 const statusLabels={NOT_READY:"غير جاهز",SHIPMENT_RECEIVED:"إعادة إرسال الشهادة الجمركية",UNDER_REVIEW:"تحت المراجعة",READY_FOR_DEDUCTION:"جاهز للتخصيم",DEDUCTED:"تم التخصيم",CUSTOMS_RELEASE_HOLD:"إيقاف مؤقت من الإفراج الجمركي",FREE_ZONE_PROCEDURES_COMPLETED:"تم اتخاذ إجراءات المنطقة الحرة"};
+const resendReason=s=>s?.status==="SHIPMENT_RECEIVED"?s.reason:"";
 function render(list){
   cache=list;el("rows").replaceChildren();
   el("count").textContent=list.length+" شحنات";
   for(const s of list){
     const tr=document.createElement("tr");td(tr,s.acid);td(tr,s.importerName);td(tr,s.commercialRegister);td(tr,s.taxRegistrationNumber||"غير متوفر");td(tr,s.billNumber);const status=td(tr,statusLabels[s.status]||s.status);status.className="status-"+s.status;
+    td(tr,resendReason(s)||"—").className="resend-reason";
     const cell=td(tr,""),b=document.createElement("button");b.textContent="تفاصيل";b.className="outline";b.addEventListener("click",()=>show(s));cell.appendChild(b);el("rows").appendChild(tr)
   }
 }
+function showReadOnlyDetails(s){
+ const reason=resendReason(s);
+ el("receivedResendReason").hidden=!reason;
+ el("receivedResendReason").textContent=reason?"سبب إعادة الإرسال: "+reason:"";
+ el("details").textContent=s?JSON.stringify(s,null,2):"—";
+ const procedure=s?.releaseProcedure;
+ el("releaseSummary").textContent=procedure?[
+ "سبب الإيقاف: "+procedure.holdReason,
+ (procedure.completedAt?"قرار Dynamics: ":"ملاحظات Dynamics للمراجعة: ")+(procedure.decision||"—"),
+ "مرجع القرار: "+(procedure.decisionReference||"—"),
+ "تاريخ اتخاذ الإجراءات: "+(procedure.completedAt||"—"),
+ "استئناف الجمارك: "+(procedure.customsResumeReference||"لم يتم التأكيد")].join("\n"):
+ s?"لا توجد إجراءات رقابية على هذه الشحنة":"—";
+ el("releaseResume").disabled=s?.status!=="FREE_ZONE_PROCEDURES_COMPLETED";
+}
 function show(s){
+ viewedAci=s.acid;
  el("aci").value=s.acid;el("status").value=s.status;
  const locked=["DEDUCTED","CUSTOMS_RELEASE_HOLD","FREE_ZONE_PROCEDURES_COMPLETED"].includes(s.status);
  el("status").disabled=locked;el("save").disabled=locked;
- el("taxRegistration").value=s.taxRegistrationNumber||"";el("details").textContent=JSON.stringify(s,null,2);
+ el("resendReason").value="";
+ updateResendField();
+ showReadOnlyDetails(s);
+ el("taxRegistration").value=s.taxRegistrationNumber||"";
  const p=s.releaseProcedure;
  el("holdRef").value=p?.holdReference||"";el("holdReason").value=p?.holdReason||"";el("resumeRef").value=p?.customsResumeReference||"";
  el("releaseHold").disabled=!!p||s.status==="DEDUCTED";
- el("releaseResume").disabled=s.status!=="FREE_ZONE_PROCEDURES_COMPLETED";
- el("releaseSummary").textContent=p?[
- "سبب الإيقاف: "+p.holdReason,"قرار Dynamics: "+(p.decision||"لم يصدر قرار"),
- "مرجع القرار: "+(p.decisionReference||"—"),"تاريخ اتخاذ الإجراءات: "+(p.completedAt||"—"),
- "استئناف الجمارك: "+(p.customsResumeReference||"لم يتم التأكيد")].join("\n"):"لا توجد إجراءات رقابية على هذه الشحنة";
 }
-async function load(){
-  try{const x=await call("/shipments");render(x.shipments||[]);message("تم الاتصال بمصدر بيانات النافذة التجريبي",true)}
-  catch(e){if(el("secret").value)message("فشل تحميل البيانات: "+e.message,false)}
+async function load(background=false){
+  const key=el("secret").value.trim();
+  if(background&&(loading||document.hidden||!key||key!==connectedKey))return;
+  const version=++loadVersion;
+  loading=true;
+  try{
+    const {shipments}=await call("/shipments","GET",undefined,background);
+    if(version!==loadVersion||key!==el("secret").value.trim())return;
+    connectedKey=key;
+    if(!background||JSON.stringify(shipments)!==JSON.stringify(cache)){
+      render(shipments);
+      if(viewedAci)showReadOnlyDetails(shipments.find(s=>s.acid===viewedAci));
+    }
+    if(!background)message("تم تحديث سجل الشحنات",true);
+  }catch(e){
+    if(!background&&version===loadVersion&&key)message("فشل تحميل البيانات: "+e.message,false);
+  }finally{
+    if(version===loadVersion)loading=false;
+  }
 }
-el("connect").addEventListener("click",load);
-el("aci").addEventListener("input",()=>{el("status").disabled=false;el("save").disabled=false;el("status").value="NOT_READY";el("holdRef").value="";el("holdReason").value="";el("resumeRef").value="";el("releaseSummary").textContent="—";el("releaseHold").disabled=false;el("releaseResume").disabled=true});
+function updateResendField(){
+ const resend=el("status").value==="SHIPMENT_RECEIVED";
+ el("resendReasonField").hidden=!resend;
+ el("resendReason").required=resend;
+}
+el("connect").addEventListener("click",()=>load());
+window.setInterval(()=>load(true),5000);
+window.addEventListener("focus",()=>load(true));
+el("status").addEventListener("change",updateResendField);
+el("aci").addEventListener("input",()=>{
+ viewedAci=null;
+ el("status").disabled=false;el("save").disabled=false;el("status").value="NOT_READY";
+ el("resendReason").value="";showReadOnlyDetails();updateResendField();
+ el("holdRef").value="";el("holdReason").value="";el("resumeRef").value="";el("releaseSummary").textContent="—";
+ el("releaseHold").disabled=false;el("releaseResume").disabled=true;
+});
 el("releaseResume").disabled=true;
 el("lookup").addEventListener("click",async()=>{
  try{const s=await call("/shipments/"+encodeURIComponent(el("aci").value.trim()));show(s);message("تم استرجاع الشحنة من Third-Party API",true)}catch(e){}
 });
 el("save").addEventListener("click",async()=>{
+ const acid=el("aci").value.trim(),status=el("status").value;
+ const reason=el("resendReason").value.trim();
+ if(status==="SHIPMENT_RECEIVED"&&!reason){message("أدخل سبب إعادة إرسال الشهادة الجمركية",false);el("resendReason").focus();return}
  try{
-  const s=await call("/admin/status","POST",{acid:el("aci").value.trim(),status:el("status").value});
-  message("تم تحديث حالة "+s.acid+" في مصدر البيانات الخارجي. أعد الاستعلام من Gateway لتحديث نسخته.",true);await load();
+  const s=await call("/admin/status","POST",{acid,status,...(status==="SHIPMENT_RECEIVED"?{reason}:{})});
+  await load();
+  const updated=cache.find(shipment=>shipment.acid===acid);
+  if(updated&&el("aci").value.trim()===acid)show(updated);
+  message("تم تحديث حالة "+s.acid+" في مصدر البيانات الخارجي.",true);
  }catch(e){}
 });
 async function submitRelease(action,payload){

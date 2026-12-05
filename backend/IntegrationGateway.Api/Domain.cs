@@ -48,6 +48,7 @@ public sealed class Shipment
     public decimal CustomsFee { get; set; }
     public decimal DeclaredValue { get; set; }
     public string Status { get; set; } = "NOT_READY";
+    public string? Reason { get; set; }
     public ReleaseProcedureInfo? ReleaseProcedure { get; set; }
     public List<DeclarationItem> Items { get; set; } = [];
 }
@@ -133,7 +134,7 @@ public static class ShipmentRules
         containerCount = s.Containers.Count,
         invoices = new[] { new { number = s.InvoiceNumber, value = s.InvoiceValue, currency = s.Currency } },
         area = s.Area, declarant = s.Declarant, customsFee = s.CustomsFee,
-        declaredValue = s.DeclaredValue, declarationStatus = s.Status, releaseProcedure = s.ReleaseProcedure,
+        declaredValue = s.DeclaredValue, declarationStatus = s.Status, reason = s.Reason, releaseProcedure = s.ReleaseProcedure,
         deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED", items = s.Items
     };
 }

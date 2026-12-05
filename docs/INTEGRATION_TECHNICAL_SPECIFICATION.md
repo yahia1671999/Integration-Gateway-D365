@@ -40,6 +40,8 @@ Gateway base: `/api/v1`. Mock uses same workflow routes with separate authentica
 | INT-04 | POST /workflow/discrepancies | D365 → GW → NAFEZA | paper/automatic mismatch | receipt; opens correction |
 | INT-05 | POST /workflow/deduction-approval | D365 → GW → NAFEZA | posted deduction approved by ERP | receipt (not posting) |
 | MON-01 | GET /workflow/{acid} | Portal/D365 → GW → NAFEZA | monitor case | stage, payment, certificate, discrepancy, deduction, receipts |
+| MON-02 | GET /workflow/import-quotas | Portal → GW → NAFEZA | review reported deductions | sum of approved `deductedAmount` by `quotaCode` and `currency` |
+| INT-06 | POST /workflow/shipment-status | D365 → GW → NAFEZA | request customs certificate resend | `messageId`, `acid`, `status: SHIPMENT_RECEIVED`, and required `reason` (1–2000 characters after trimming) |
 | MON-02 | GET /integration/logs | Portal → Gateway | monitor transport | gateway audit |
 | MOCK-01 | POST /admin/workflow/publish-certificate (port 5090 only) | Customs mock administrator | publish original or corrected certificate | receipt |
 

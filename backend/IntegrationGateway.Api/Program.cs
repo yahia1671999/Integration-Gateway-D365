@@ -220,7 +220,7 @@ endpoints.MapGet("/declarations/{id}", async Task<IResult> (string id, IShipment
         ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
         : Results.Ok(new { success = true, item.Acid, item.DeclarationNumber, item.Status,
             item.ImporterName, item.CommercialRegister, item.TaxRegistrationNumber,
-            item.Area, item.Declarant, item.Containers, item.Items, item.ReleaseProcedure,
+            item.Area, item.Declarant, item.Containers, item.Items, item.Reason, item.ReleaseProcedure,
             deductionEnabled = item.Status == "READY_FOR_DEDUCTION", deductionCompleted = item.Status == "DEDUCTED" });
 });
 

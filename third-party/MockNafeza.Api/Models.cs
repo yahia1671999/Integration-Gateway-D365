@@ -35,6 +35,7 @@ public sealed class MockShipment
     public decimal CustomsFee { get; set; }
     public decimal DeclaredValue { get; set; }
     public string Status { get; set; } = "NOT_READY";
+    public string? Reason { get; set; }
     public ReleaseProcedureInfo? ReleaseProcedure { get; set; }
     public List<MockDeclarationItem> Items { get; set; } = [];
 }
@@ -55,7 +56,7 @@ public sealed class MockDeclarationItem
     public decimal FinalValue { get; set; }
     public string OriginCountry { get; set; } = "";
 }
-public sealed record MockStatusChange(string Acid, string Status);
+public sealed record MockStatusChange(string Acid, string Status, string? Reason);
 public sealed record MockImportRequest(List<MockShipment> Shipments);
 
 public static class MockValidation

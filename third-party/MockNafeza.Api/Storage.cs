@@ -83,19 +83,22 @@ public sealed class MockShipmentStore(IConfiguration config)
         finally { _mutex.Release(); }
     }
 
-    public async Task<bool> ChangeStatusAsync(string aci, string status, CancellationToken ct)
+    public async Task<bool> ChangeStatusAsync(string aci, string status, string? reason, CancellationToken ct)
     {
         await _mutex.WaitAsync(ct);
         try
         {
-            var s = _shipments.FirstOrDefault(x => x.Acid == aci);
-            if (s is null) return false;
-            var copy = Clone(s);
+            var index = _shipments.FindIndex(x => x.Acid == aci);
+            if (index < 0) return false;
+            var copy = Clone(_shipments[index]);
             copy.Status = status;
+            copy.Reason = reason;
             if (MockValidation.Validate(copy).Count > 0)
                 throw new InvalidOperationException("DECLARATION_ITEMS_REQUIRED");
-            s.Status = status;
-            await PersistLockedAsync(ct);
+            var next = new List<MockShipment>(_shipments);
+            next[index] = copy;
+            await PersistLockedAsync(ct, next);
+            _shipments = next;
             return true;
         }
         finally { _mutex.Release(); }
@@ -153,12 +156,12 @@ public sealed class MockShipmentStore(IConfiguration config)
     private T Clone<T>(T value) =>
         JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, _json), _json)!;
 
-    private async Task PersistLockedAsync(CancellationToken ct)
+    private async Task PersistLockedAsync(CancellationToken ct, List<MockShipment>? next = null)
     {
         var temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(_shipments, _json), ct);
+            await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(next ?? _shipments, _json), ct);
             File.Move(temp, _path, true);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
