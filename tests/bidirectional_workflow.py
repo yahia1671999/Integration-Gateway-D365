@@ -184,3 +184,19 @@ call(GW,"/workflow/free-zone-completion",event(holdReference=hold2["holdReferenc
     decision="Synthetic completed decision",completedAt=(held_at+timedelta(seconds=2)).isoformat()))
 assert call(GW,"/shipments/"+HOLD_ACI)["declarationStatus"]=="FREE_ZONE_PROCEDURES_COMPLETED"
 print("PASS: decision-only customs release control, financial fields rejected, duplicate rejection, explicit customs resume")
+
+# Three pre-held synthetic shipments are initialized in the independent workflow store.
+for aci, trn, ref in [("9900000002026120507","010000007","SIM-HOLD-007"),
+                      ("9900000002026120508","010000008","SIM-HOLD-008"),
+                      ("9900000002026120509","010000009","SIM-HOLD-009")]:
+    src=call(MOCK,"/shipments/"+aci)
+    mapped=call(GW,"/shipments/"+aci)
+    assert src["status"]==mapped["declarationStatus"]=="CUSTOMS_RELEASE_HOLD"
+    assert src["taxRegistrationNumber"]==mapped["taxRegistrationNumber"]==trn
+    assert mapped["releaseProcedure"]["holdReference"]==ref and mapped["releaseProcedure"]["holdReason"]
+    assert not mapped["deductionEnabled"]
+    state=call(GW,"/workflow/"+aci)
+    assert state["stage"]=="CUSTOMS_RELEASE_HOLD" and state["releaseBlocked"]
+    assert state["freeZoneCompletion"] is None
+    assert len(state["messages"])==1 and state["messages"][0]["operation"]=="CUSTOMS_RELEASE_HOLD"
+print("PASS: three pre-held synthetic shipments, reasons and stable workflow receipts")
