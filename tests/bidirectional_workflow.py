@@ -136,6 +136,7 @@ call(MOCK, "/admin/workflow/release-hold", dict(hold, holdReason=""), expected=4
 receipt = call(MOCK, "/admin/workflow/release-hold", hold)
 assert call(MOCK, "/admin/workflow/release-hold", hold)["receiptId"] == receipt["receiptId"]
 assert call(GW, "/shipments/"+HOLD_ACI)["declarationStatus"] == "CUSTOMS_RELEASE_HOLD"
+call(GW, "/workflow/deduction-approval",dict(deduction,acid=HOLD_ACI,messageId=str(uuid.uuid4())),expected=409)
 call(MOCK, "/admin/status", {"acid":HOLD_ACI,"status":"READY_FOR_DEDUCTION"}, expected=409)
 call(GW, "/integration/d365/preview", {"acid":HOLD_ACI,"legalEntity":"EG01","operation":"DECLARATION_READY"}, expected=409)
 decision=event(holdReference=hold["holdReference"], decisionReference="SIM-FZ-DEC-060",
@@ -173,4 +174,17 @@ assert not call(GW,"/workflow/"+HOLD_ACI)["releaseBlocked"]
 # A second independent shipment remains held for browser filter regression.
 HOLD_ACI="9900000002026120504"
 call(MOCK,"/admin/workflow/release-hold",event(holdReference="SIM-HOLD-040",holdReason="Synthetic pending review",heldAt=now()))
+# A completed-but-not-released shipment is retained for the UI filter.
+HOLD_ACI="9900000002026120505"
+hold2=event(holdReference="SIM-HOLD-050",holdReason="Synthetic fee referral",heldAt=held_at.isoformat())
+call(MOCK,"/admin/workflow/release-hold",hold2)
+decision2=event(holdReference=hold2["holdReference"],decisionReference="SIM-FZ-DEC-050",
+    decision="Synthetic completed decision",treasuryReference="SIM-TREASURY-050",amountDue=300,
+    currency="EGP",decidedAt=(held_at+timedelta(seconds=1)).isoformat())
+call(GW,"/workflow/free-zone-decision",decision2)
+payment2=event(holdReference=hold2["holdReference"],decisionReference=decision2["decisionReference"],
+    treasuryReference=decision2["treasuryReference"],paymentReference="SIM-FZ-PAY-050",paidAmount=300,
+    currency="EGP",paidAt=(held_at+timedelta(seconds=2)).isoformat())
+call(GW,"/workflow/free-zone-payment",payment2)
+assert call(GW,"/shipments/"+HOLD_ACI)["declarationStatus"]=="FREE_ZONE_PROCEDURES_COMPLETED"
 print("PASS: customs release hold, decision/treasury, exact payment, duplicate rejection and explicit customs resume")
