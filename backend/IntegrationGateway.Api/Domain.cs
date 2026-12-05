@@ -14,6 +14,12 @@ public static class GatewayJson
         ?? throw new InvalidOperationException("Unable to clone data");
 }
 
+public sealed record ReleaseProcedureInfo(string HoldReference, string HoldReason, DateTimeOffset HeldAt,
+    string? DecisionReference = null, string? Decision = null, string? TreasuryReference = null,
+    decimal? AmountDue = null, string? Currency = null, DateTimeOffset? DecidedAt = null,
+    string? PaymentReference = null, decimal? PaidAmount = null, DateTimeOffset? PaidAt = null,
+    string? CustomsResumeReference = null, DateTimeOffset? CustomsResumedAt = null);
+
 public sealed class Shipment
 {
     public string Acid { get; set; } = "";
@@ -44,6 +50,7 @@ public sealed class Shipment
     public decimal CustomsFee { get; set; }
     public decimal DeclaredValue { get; set; }
     public string Status { get; set; } = "NOT_READY";
+    public ReleaseProcedureInfo? ReleaseProcedure { get; set; }
     public List<DeclarationItem> Items { get; set; } = [];
 }
 
@@ -77,7 +84,7 @@ public static class ShipmentRules
 {
     private static readonly Regex AciPattern = new(@"\A[0-9]{19}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly HashSet<string> AllowedStatuses =
-        ["SHIPMENT_RECEIVED", "UNDER_REVIEW", "NOT_READY", "READY_FOR_DEDUCTION", "DEDUCTED"];
+        ["SHIPMENT_RECEIVED", "UNDER_REVIEW", "NOT_READY", "READY_FOR_DEDUCTION", "DEDUCTED", "CUSTOMS_RELEASE_HOLD", "FREE_ZONE_PROCEDURES_COMPLETED"];
 
     public static bool IsValidAci(string? aci) => aci is not null && AciPattern.IsMatch(aci);
     public static List<string> Validate(Shipment? s)
@@ -93,6 +100,12 @@ public static class ShipmentRules
         if (string.IsNullOrWhiteSpace(s.BillNumber)) issues.Add("billNumber is required");
         if (s.InvoiceValue < 0) issues.Add("invoiceValue must be non-negative");
         if (!AllowedStatuses.Contains(s.Status)) issues.Add("invalid declaration status");
+        if ((s.Status is "CUSTOMS_RELEASE_HOLD" or "FREE_ZONE_PROCEDURES_COMPLETED") &&
+            (s.ReleaseProcedure is null || string.IsNullOrWhiteSpace(s.ReleaseProcedure.HoldReason)))
+            issues.Add("releaseProcedure with hold reason is required");
+        if (s.Status == "FREE_ZONE_PROCEDURES_COMPLETED" &&
+            (string.IsNullOrWhiteSpace(s.ReleaseProcedure?.Decision) || string.IsNullOrWhiteSpace(s.ReleaseProcedure?.PaymentReference)))
+            issues.Add("completed procedures require decision and payment reference");
         if (s.Containers is null) issues.Add("containers cannot be null");
         if (s.Items is null) issues.Add("items cannot be null");
         if ((s.Status is "READY_FOR_DEDUCTION" or "DEDUCTED") &&
@@ -122,7 +135,7 @@ public static class ShipmentRules
         containerCount = s.Containers.Count,
         invoices = new[] { new { number = s.InvoiceNumber, value = s.InvoiceValue, currency = s.Currency } },
         area = s.Area, declarant = s.Declarant, customsFee = s.CustomsFee,
-        declaredValue = s.DeclaredValue, declarationStatus = s.Status,
+        declaredValue = s.DeclaredValue, declarationStatus = s.Status, releaseProcedure = s.ReleaseProcedure,
         deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED", items = s.Items
     };
 }
