@@ -39,7 +39,7 @@ public sealed class MockShipmentStore(IConfiguration config)
                 if (stored.Any(x => MockValidation.Validate(x).Count > 0))
                     throw new InvalidOperationException("Mock database contains invalid shipments");
                 _shipments = stored;
-                // Upgrade known fictional identities and add only the three new fixture IDs.
+                // Upgrade known fictional identities and add only the six additional fixture IDs.
                 // Preserve existing rows, their status, and all separate workflow records.
                 var seeds = await ReadSeedAsync(ct);
                 var changed = false;
@@ -53,7 +53,7 @@ public sealed class MockShipmentStore(IConfiguration config)
                         changed = true;
                     }
                 }
-                foreach (var seed in seeds.Where(x => x.Acid is "9900000002026120504" or "9900000002026120505" or "9900000002026120506"))
+                foreach (var seed in seeds.Where(x => x.Acid is "9900000002026120504" or "9900000002026120505" or "9900000002026120506" or "9900000002026120507" or "9900000002026120508" or "9900000002026120509"))
                 {
                     if (_shipments.Any(x => x.Acid == seed.Acid)) continue;
                     _shipments.Add(seed);
