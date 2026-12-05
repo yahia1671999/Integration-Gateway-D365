@@ -166,5 +166,186 @@
         "originCountry": "IT"
       }
     ]
+  },
+  {
+    "acid": "9900000002026120504",
+    "importerName": "شركة الأفق للأجهزة الكهربائية (بيانات اختبار)",
+    "commercialRegister": "SIM-CR-2605004",
+    "taxRegistrationNumber": "010000004",
+    "consignee": "شركة الأفق للأجهزة الكهربائية (بيانات اختبار)",
+    "shipmentType": "CONTAINERIZED",
+    "quotaCode": "SIM-Q-2605004",
+    "manifestNumber": "SIM-MAN-261205-004",
+    "billNumber": "SIM-BL-261205-004",
+    "deliveryOrder": "SIM-DO-261205-004",
+    "loadingCountry": "CN",
+    "loadingPort": "Shanghai",
+    "dischargePort": "Port Said",
+    "shippingDate": "2026-11-10",
+    "dischargeDate": "2026-12-01",
+    "containers": [
+      {
+        "number": "SIM-CONT-261205-004-A",
+        "description": "40FT General Purpose"
+      }
+    ],
+    "invoiceNumber": "SIM-INV-261205-004",
+    "invoiceValue": 20500,
+    "currency": "USD",
+    "declarationNumber": "SIM-DEC-261205-004",
+    "declarationDate": "2026-12-03",
+    "area": "المنطقة الحرة ببورسعيد (اختباري)",
+    "declarant": "مقدم بيان تجريبي 004",
+    "commodity": "أجهزة كهربائية",
+    "workstation": "PSFZ005",
+    "customsFee": 4500,
+    "declaredValue": 1025000,
+    "status": "NOT_READY",
+    "items": [
+      {
+        "lineNumber": 1,
+        "description": "غلايات كهربائية",
+        "hsCode": "851679",
+        "itemCategory": "أجهزة منزلية",
+        "invoiceValue": 12000,
+        "currency": "USD",
+        "exchangeRate": 50,
+        "finalValue": 600000,
+        "originCountry": "CN"
+      },
+      {
+        "lineNumber": 2,
+        "description": "مكانس كهربائية",
+        "hsCode": "850811",
+        "itemCategory": "أجهزة منزلية",
+        "invoiceValue": 8500,
+        "currency": "USD",
+        "exchangeRate": 50,
+        "finalValue": 425000,
+        "originCountry": "CN"
+      }
+    ]
+  },
+  {
+    "acid": "9900000002026120505",
+    "importerName": "شركة الرواد للملابس والمنسوجات (بيانات اختبار)",
+    "commercialRegister": "SIM-CR-2605005",
+    "taxRegistrationNumber": "010000005",
+    "consignee": "شركة الرواد للملابس والمنسوجات (بيانات اختبار)",
+    "shipmentType": "CONTAINERIZED",
+    "quotaCode": "SIM-Q-2605005",
+    "manifestNumber": "SIM-MAN-261205-005",
+    "billNumber": "SIM-BL-261205-005",
+    "deliveryOrder": "SIM-DO-261205-005",
+    "loadingCountry": "TR",
+    "loadingPort": "Mersin",
+    "dischargePort": "Port Said",
+    "shippingDate": "2026-11-24",
+    "dischargeDate": "2026-12-02",
+    "containers": [
+      {
+        "number": "SIM-CONT-261205-005-A",
+        "description": "40FT General Purpose"
+      }
+    ],
+    "invoiceNumber": "SIM-INV-261205-005",
+    "invoiceValue": 18000,
+    "currency": "EUR",
+    "declarationNumber": "SIM-DEC-261205-005",
+    "declarationDate": "2026-12-04",
+    "area": "المنطقة الحرة ببورسعيد (اختباري)",
+    "declarant": "مقدم بيان تجريبي 005",
+    "commodity": "ملابس جاهزة",
+    "workstation": "PSFZ005",
+    "customsFee": 3800,
+    "declaredValue": 990000,
+    "status": "UNDER_REVIEW",
+    "items": [
+      {
+        "lineNumber": 1,
+        "description": "قمصان قطنية رجالي",
+        "hsCode": "620520",
+        "itemCategory": "ملابس",
+        "invoiceValue": 7200,
+        "currency": "EUR",
+        "exchangeRate": 55,
+        "finalValue": 396000,
+        "originCountry": "TR"
+      },
+      {
+        "lineNumber": 2,
+        "description": "بناطيل قطنية رجالي",
+        "hsCode": "620342",
+        "itemCategory": "ملابس",
+        "invoiceValue": 10800,
+        "currency": "EUR",
+        "exchangeRate": 55,
+        "finalValue": 594000,
+        "originCountry": "TR"
+      }
+    ]
+  },
+  {
+    "acid": "9900000002026120506",
+    "importerName": "شركة النيل لقطع غيار السيارات (بيانات اختبار)",
+    "commercialRegister": "SIM-CR-2605006",
+    "taxRegistrationNumber": "010000006",
+    "consignee": "شركة النيل لقطع غيار السيارات (بيانات اختبار)",
+    "shipmentType": "CONTAINERIZED",
+    "quotaCode": "SIM-Q-2605006",
+    "manifestNumber": "SIM-MAN-261205-006",
+    "billNumber": "SIM-BL-261205-006",
+    "deliveryOrder": "SIM-DO-261205-006",
+    "loadingCountry": "DE",
+    "loadingPort": "Hamburg",
+    "dischargePort": "Port Said",
+    "shippingDate": "2026-11-16",
+    "dischargeDate": "2026-12-02",
+    "containers": [
+      {
+        "number": "SIM-CONT-261205-006-A",
+        "description": "40FT General Purpose"
+      },
+      {
+        "number": "SIM-CONT-261205-006-B",
+        "description": "20FT General Purpose"
+      }
+    ],
+    "invoiceNumber": "SIM-INV-261205-006",
+    "invoiceValue": 16200,
+    "currency": "EUR",
+    "declarationNumber": "SIM-DEC-261205-006",
+    "declarationDate": "2026-12-05",
+    "area": "المنطقة الحرة ببورسعيد (اختباري)",
+    "declarant": "مقدم بيان تجريبي 006",
+    "commodity": "قطع غيار سيارات",
+    "workstation": "PSFZ005",
+    "customsFee": 6200,
+    "declaredValue": 891000,
+    "status": "READY_FOR_DEDUCTION",
+    "items": [
+      {
+        "lineNumber": 1,
+        "description": "مرشحات زيت لمحركات",
+        "hsCode": "842123",
+        "itemCategory": "قطع غيار",
+        "invoiceValue": 6800,
+        "currency": "EUR",
+        "exchangeRate": 55,
+        "finalValue": 374000,
+        "originCountry": "DE"
+      },
+      {
+        "lineNumber": 2,
+        "description": "شمعات إشعال",
+        "hsCode": "851110",
+        "itemCategory": "قطع غيار",
+        "invoiceValue": 9400,
+        "currency": "EUR",
+        "exchangeRate": 55,
+        "finalValue": 517000,
+        "originCountry": "DE"
+      }
+    ]
   }
 ]
