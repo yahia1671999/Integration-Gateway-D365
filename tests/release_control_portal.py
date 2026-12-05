@@ -7,6 +7,7 @@ with sync_playwright() as pw:
     page.goto("http://127.0.0.1:3000", wait_until="networkidle")
     page.get_by_role("button", name="الرقابة على الإفراج الجمركي", exact=True).click()
     filter = page.get_by_label("فلتر حالة الإفراج")
+    expect(filter.locator('option[value="AWAITING_PAYMENT"]')).to_have_count(0)
     filter.select_option("CUSTOMS_RELEASE_HOLD")
     expect(page.get_by_role("cell", name="9900000002026120504", exact=True)).to_be_visible()
     expect(page.get_by_role("cell", name="9900000002026120506", exact=True)).to_have_count(0)

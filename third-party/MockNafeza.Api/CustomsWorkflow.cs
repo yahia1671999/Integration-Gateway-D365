@@ -42,8 +42,7 @@ public sealed class CustomsCase
     public DeductionApproval? Deduction { get; set; }
     public List<StoredMessage> Messages { get; set; } = [];
     public string Stage => Deduction != null ? "DEDUCTION_APPROVED" :
-        ReleaseBlocked ? (FreeZonePayment != null ? "FREE_ZONE_PROCEDURES_COMPLETED" :
-            FreeZoneDecision != null ? "AWAITING_FREE_ZONE_PAYMENT" : "CUSTOMS_RELEASE_HOLD") :
+        ReleaseBlocked ? (FreeZonePayment != null ? "FREE_ZONE_PROCEDURES_COMPLETED" : "CUSTOMS_RELEASE_HOLD") :
         Discrepancy != null ? "CORRECTION_REQUIRED" :
         Certificate != null ? "CERTIFICATE_PUBLISHED" :
         Payment != null ? "PAYMENT_APPROVED" : "AWAITING_PAYMENT_APPROVAL";
