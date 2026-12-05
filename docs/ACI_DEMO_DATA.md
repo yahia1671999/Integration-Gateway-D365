@@ -35,4 +35,4 @@ The original three ACIs above respectively use fictional TRNs `010000001`, `0100
 | 9900000002026120504 | 010000004 | NOT_READY | 20,500 USD |
 | 9900000002026120505 | 010000005 | UNDER_REVIEW | 18,000 EUR |
 | 9900000002026120506 | 010000006 | READY_FOR_DEDUCTION | 16,200 EUR |
-These are fictional identifiers and illustrative exchange rates (50 EGP/USD, 55 EGP/EUR), not live customs or FX data. Existing mock stores add these IDs only if absent at startup; existing shipments and workflow records remain intact. The Gateway MOCK cache is still populated only by ACI lookup. Reset restores six fixtures and clears workflow history; do not reset merely to add these records.
+These are fictional identifiers and illustrative exchange rates (50 EGP/USD, 55 EGP/EUR), not live customs or FX data. Existing mock stores add these IDs only if absent at startup; existing shipments and workflow records remain intact. The Gateway MOCK list and individual ACI lookup fetch records from the independent mock source. Reset restores six fixtures and clears workflow history; do not reset merely to add these records.
