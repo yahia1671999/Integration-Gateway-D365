@@ -97,6 +97,17 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
         }
         finally { mutex.Release(); }
     }
+    public async Task<int> ImportSource(IReadOnlyList<MockShipment> batch, CancellationToken ct)
+    {
+        await mutex.WaitAsync(ct);
+        try
+        {
+            if (batch.Any(s=>cases.TryGetValue(s.Acid,out var c)&&c.Deduction!=null))
+                throw new WorkflowError(409,"DEDUCTION_ALREADY_APPROVED");
+            return await shipments.ImportAsync(batch,ct);
+        }
+        finally { mutex.Release(); }
+    }
     public async Task<CustomsCase> Get(string acid, CancellationToken ct)
     {
         await mutex.WaitAsync(ct);
@@ -213,6 +224,7 @@ public static class CustomsWorkflowEndpoints
             Execute(async()=>await db.Apply(p.Acid,p.MessageId,"DEDUCTION_APPROVAL",p,(c,s)=>{
                 Check(c.Deduction==null,"DEDUCTION_ALREADY_APPROVED",409);
                 Check(c.Payment!=null&&c.Certificate!=null&&c.Discrepancy==null,"CERTIFICATE_NOT_ELIGIBLE",409);
+                Check(s.Status=="READY_FOR_DEDUCTION","SOURCE_CERTIFICATE_NOT_READY",409);
                 Check(c.Certificate!.CertificateNumber==p.CertificateNumber&&c.Certificate.Revision==p.Revision&&
                     c.Payment!.ImportPermitNumber==p.ImportPermitNumber,"REFERENCE_MISMATCH",409);
                 Check(Has(p.TransactionId)&&Has(p.QuotaCode)&&p.CustomsAcceptedValue>=0&&p.RationedValue>=0&&
