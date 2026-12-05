@@ -113,4 +113,4 @@ Read [Integration Technical Specification](docs/INTEGRATION_TECHNICAL_SPECIFICAT
 ### Importer tax registration number (TRN)
 The mock source and Gateway display the TRN next to importer name and CR. Use the mock admin screen to save a nine-digit test TRN as text, then refresh the ACI lookup. The Excel Shipments sheet and D365 mapping preview include `taxRegistrationNumber`. Original fictional seed identities receive missing-value backfill without resetting workflow data. Existing certificate snapshots are immutable; actual official source/target mapping remains pending.
 
-Three additional synthetic UAT shipments (9900000002026120504–9900000002026120506) are seeded non-destructively in existing mock stores at startup. Re-query each ACI through Gateway. No reset is necessary.
+Three additional synthetic UAT shipments (9900000002026120504–9900000002026120506) are seeded non-destructively in existing mock stores at startup. Refresh the Gateway shipment list or query each ACI individually. No reset is necessary.
