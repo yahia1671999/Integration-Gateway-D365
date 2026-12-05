@@ -56,7 +56,7 @@ Local data is persisted under the mock service output directory `MockData/shipme
 $env:Mock__DataFile="C:\Projects\MockNafezaData\shipments.json"
 ```
 
-Do not check this local data file into Git. The `/admin/reset` endpoint reverts the mock data to the three fictional seed shipments; protect the API key.
+Do not check this local data file into Git. The `/admin/reset` endpoint reverts the mock data to the six fictional seed shipments; protect the API key.
 
 ## 3. PowerShell window B — .NET Integration Gateway
 
@@ -163,3 +163,5 @@ Invoke-RestMethod -Method Post -Headers $gwHeaders -ContentType "application/jso
 
 ## Importer tax registration
 The shipment list/detail shows TRN beside importer name and CR. In the mock portal select a shipment, enter its nine-digit test TRN and click **حفظ الرقم الضريبي للشحنة**; re-query Gateway. Authenticated endpoint: POST /api/v1/admin/tax-registration with JSON acid and taxRegistrationNumber (string). Existing original synthetic seeds are backfilled only on exact ACI/name/CR match when blank; other legacy rows are not invented. Published certificate snapshots are unchanged; corrections require a new revision. Excel exports the same canonical field in Shipments; Gateway import remains SIMULATION-only.
+
+The additional UAT fixtures (ACI 9900000002026120504, 9900000002026120505, 9900000002026120506) are inserted if missing when an existing mock store starts after the update. No existing rows are overwritten and workflow files are not reset. Fresh mock stores and an explicit reset contain six fixture shipments.
