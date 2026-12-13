@@ -66,6 +66,11 @@ paths:
                 properties:
                   declarationStatus: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION, DEDUCTED, CUSTOMS_RELEASE_HOLD, FREE_ZONE_PROCEDURES_COMPLETED]}
                   releaseProcedure: {$ref: '#/components/schemas/ReleaseProcedure'}
+                  invoices:
+                    type: array
+                    items: {$ref: '#/components/schemas/Invoice'}
+                  date46: {type: string, format: date, nullable: true}
+                  usdExchangeRateDate46: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true}
                   deductionEnabled: {type: boolean}
                   deductionCompleted: {type: boolean, description: In MOCK indicates accepted reported approval only}
                   taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001'}
@@ -214,6 +219,13 @@ components:
         completedAt: {type: string, format: date-time, nullable: true}
         customsResumeReference: {type: string, nullable: true}
         customsResumedAt: {type: string, format: date-time, nullable: true}
+    Invoice:
+      type: object
+      required: [number, value, currency]
+      properties:
+        number: {type: string}
+        value: {type: number, minimum: 0}
+        currency: {type: string, description: Raw invoice currency code}
     Shipment:
       type: object
       required: [acid, importerName, commercialRegister, billNumber, status, containers, items]
@@ -238,8 +250,13 @@ components:
             properties:
               number: {type: string}
               description: {type: string}
-        invoiceNumber: {type: string}
-        invoiceValue: {type: number}
+        invoices:
+          type: array
+          items: {$ref: '#/components/schemas/Invoice'}
+        date46: {type: string, format: date, nullable: true}
+        usdExchangeRateDate46: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true, description: EGP per USD on date46; independent of invoice currency and item rates}
+        invoiceNumber: {type: string, deprecated: true, description: Legacy first invoice only}
+        invoiceValue: {type: number, deprecated: true, description: Legacy first invoice only}
         currency: {type: string, description: Raw source currency code, not guaranteed ISO}
         declarationNumber: {type: string}
         declarationDate: {type: string}

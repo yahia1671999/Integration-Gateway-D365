@@ -23,11 +23,29 @@ public sealed class MockShipment
     public string ShippingDate { get; set; } = "";
     public string DischargeDate { get; set; } = "";
     public List<MockContainer> Containers { get; set; } = [];
+    // Legacy scalar fields are retained for existing data and old consumers. The array is canonical.
+    private List<MockInvoice>? invoices;
+    public List<MockInvoice> Invoices
+    {
+        get => invoices ?? (string.IsNullOrWhiteSpace(InvoiceNumber) && InvoiceValue == 0 && string.IsNullOrWhiteSpace(Currency)
+            ? [] : [new MockInvoice(InvoiceNumber, InvoiceValue, Currency)]);
+        set => invoices = value;
+    }
+    public void NormalizeInvoices()
+    {
+        invoices = Invoices;
+        var first = invoices.FirstOrDefault();
+        InvoiceNumber = first?.Number ?? "";
+        InvoiceValue = first?.Value ?? 0;
+        Currency = first?.Currency ?? "";
+    }
     public string InvoiceNumber { get; set; } = "";
     public decimal InvoiceValue { get; set; }
     public string Currency { get; set; } = "";
     public string DeclarationNumber { get; set; } = "";
     public string DeclarationDate { get; set; } = "";
+    public string? Date46 { get; set; }
+    public decimal? UsdExchangeRateDate46 { get; set; }
     public string Area { get; set; } = "";
     public string Declarant { get; set; } = "";
     public string Commodity { get; set; } = "";
@@ -39,6 +57,7 @@ public sealed class MockShipment
     public ReleaseProcedureInfo? ReleaseProcedure { get; set; }
     public List<MockDeclarationItem> Items { get; set; } = [];
 }
+public sealed record MockInvoice(string Number, decimal Value, string Currency);
 public sealed class MockContainer
 {
     public string Number { get; set; } = "";
@@ -80,7 +99,14 @@ public static class MockValidation
             errors.Add("taxRegistrationNumber: expected 9 ASCII digits as text or empty for legacy records");
         if (string.IsNullOrWhiteSpace(s.BillNumber)) errors.Add("billNumber is required");
         if (!Statuses.Contains(s.Status)) errors.Add("unsupported status");
-        if (s.InvoiceValue < 0) errors.Add("invoiceValue cannot be negative");
+        if (s.Invoices.Any(i => i is null || string.IsNullOrWhiteSpace(i.Number) || i.Value < 0 || string.IsNullOrWhiteSpace(i.Currency)) ||
+            s.Invoices.Select(i => i?.Number).Distinct(StringComparer.Ordinal).Count() != s.Invoices.Count)
+            errors.Add("invoices: number and currency required, value non-negative, unique number per ACI");
+        if ((s.Date46 is not null || s.UsdExchangeRateDate46.HasValue) &&
+            (!DateOnly.TryParseExact(s.Date46, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out _) || s.UsdExchangeRateDate46 is not > 0))
+            errors.Add("date46 and positive usdExchangeRateDate46 must be provided together");
+        if (errors.Count == 0) s.NormalizeInvoices();
         if (s.Containers is null || s.Items is null) errors.Add("containers/items must be arrays");
         if (s.Items is not null && (
             s.Items.Any(x => x.LineNumber <= 0 || string.IsNullOrWhiteSpace(x.HsCode) || x.InvoiceValue < 0)

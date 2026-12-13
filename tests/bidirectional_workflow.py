@@ -44,7 +44,7 @@ assert call(GW, "/workflow/" + ACI)["stage"] == "AWAITING_PAYMENT_APPROVAL"
 call(GW, "/workflow/" + ACI, expected=401, auth=False)
 call(GW, "/workflow/" + ACI + "/certificate", expected=404)
 cert = msg(certificateNumber="SIM-CERT-001", revision=1, preliminaryNumber="SIM-PRE-001",
-           date46="2026-12-01", interestedParty="Synthetic importer", correctionNote="")
+           date46="2026-12-01", usdExchangeRateDate46=49.75, interestedParty="Synthetic importer", correctionNote="")
 call(MOCK, "/admin/workflow/publish-certificate", cert, expected=409)
 pay = msg(legalEntity="EG01", importPermitNumber="SIM-PERMIT-001", importDeclarationNumber="SIM-IMPORT-001",
           paymentReference="SIM-PAY-001", paidAmount=100, currency="EGP", approvedAt=now())
@@ -64,10 +64,29 @@ assert call(GW, "/shipments/" + ACI)["reason"] == reason
 call(MOCK, "/admin/status", dict(acid=ACI, status="DEDUCTED"), expected=409)
 call(MOCK, "/admin/status", dict(acid=ACI, status="READY_FOR_DEDUCTION"))
 assert call(GW, "/shipments/" + ACI).get("reason") is None
+# Add independent invoice and container rows on the same ACI before publication.
+shipment = call(MOCK, "/shipments/" + ACI)
+original_invoice = shipment["invoices"][0]
+original_rate = shipment["items"][0]["exchangeRate"]
+shipment["invoices"].append({"number":"SIM-SECOND-INVOICE","value":123.45,"currency":"EUR"})
+shipment["containers"].append({"number":"SIM-EXTRA-CONTAINER","description":"20FT"})
+call(MOCK, "/admin/import", {"shipments":[shipment]})
+mapped = call(GW, "/shipments/" + ACI)
+assert mapped["invoices"] == shipment["invoices"] and mapped["containers"] == shipment["containers"]
+assert mapped["containerCount"] == len(shipment["containers"])
+preview = call(GW, "/integration/d365/preview", {"acid":ACI,"legalEntity":"EG01","operation":"SHIPMENT"})
+assert preview["request"]["shipment"]["invoices"] == shipment["invoices"]
+call(MOCK, "/admin/workflow/publish-certificate", dict(cert, usdExchangeRateDate46=0), expected=422)
 call(MOCK, "/admin/workflow/publish-certificate", cert)
 read = call(GW, "/workflow/" + ACI + "/certificate")
 assert read["shipment"]["taxRegistrationNumber"] == "010000001"
 assert read["certificate"]["revision"] == 1 and read["shipment"]["acid"] == ACI and read["shipment"]["items"]
+assert read["certificate"]["usdExchangeRateDate46"] == 49.75
+assert read["shipment"]["date46"] == "2026-12-01" and read["shipment"]["usdExchangeRateDate46"] == 49.75
+assert read["shipment"]["invoices"][0] == original_invoice
+assert read["shipment"]["invoices"][1]["currency"] == "EUR"
+assert read["shipment"]["items"][0]["exchangeRate"] == original_rate
+assert call(GW, "/shipments/" + ACI)["usdExchangeRateDate46"] == 49.75
 notice = msg(certificateNumber="SIM-CERT-001", revision=1, reason="Test description mismatch", fields=["items[0].description"])
 call(GW, "/workflow/discrepancies", notice)
 assert call(MOCK, "/workflow/" + ACI)["stage"] == "CORRECTION_REQUIRED"
@@ -85,6 +104,8 @@ call(MOCK, "/admin/workflow/publish-certificate", cert2)
 read = call(GW, "/workflow/" + ACI + "/certificate")
 assert read["shipment"]["taxRegistrationNumber"] == "010000001"
 assert read["certificate"]["revision"] == 2
+assert read["shipment"]["invoices"] == shipment["invoices"]
+assert read["shipment"]["usdExchangeRateDate46"] == 49.75
 assert read["shipment"]["items"][0]["description"] == "Corrected synthetic item"
 call(GW, "/workflow/deduction-approval", deduction, expected=409)
 deduction["revision"] = 2
