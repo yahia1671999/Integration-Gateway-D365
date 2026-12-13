@@ -61,7 +61,7 @@ api.MapGet("/declarations/{id}", async Task<IResult> (string id, CustomsWorkflow
 {
     var s = (await workflow.ListShipments(ct)).FirstOrDefault(x => x.DeclarationNumber == id);
     return s is null ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
-        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.Reason, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Items, s.ReleaseProcedure, deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED" });
+        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.Reason, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Invoices, s.Date46, s.UsdExchangeRateDate46, s.Items, s.ReleaseProcedure, deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED" });
 });
 
 api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, CustomsWorkflowStore workflow, CancellationToken ct) =>

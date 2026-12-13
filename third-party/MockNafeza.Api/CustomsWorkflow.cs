@@ -26,7 +26,7 @@ public sealed record DeductionApproval(Guid MessageId, string Acid, string Certi
 public sealed record QuotaDeductionTotal(string QuotaCode, string Currency, decimal TotalDeductedAmount);
 public sealed record CertificatePublish(Guid MessageId, string Acid, string CertificateNumber,
     int Revision, string PreliminaryNumber, string Date46, string InterestedParty,
-    string? CorrectionNote);
+    string? CorrectionNote, decimal? UsdExchangeRateDate46 = null);
 public sealed record WorkflowReceipt(Guid MessageId, string Operation, string Acid,
     string ReceiptId, DateTimeOffset ReceivedAt, string Status);
 public sealed record StoredMessage(Guid MessageId, string Operation, string Acid, string Body,
@@ -124,6 +124,12 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
                     : JsonSerializer.Deserialize<FreeZoneCompletionNotice>(draft.Body, json));
                 s.ReleaseProcedure = new(hold.HoldReference,hold.HoldReason,hold.HeldAt,
                     decision?.DecisionReference,decision?.Decision,completed?.CompletedAt,c.ReleaseResume?.CustomsResumeReference,c.ReleaseResume?.ResumedAt);
+            }
+            // Published import data is authoritative; older certificates may not have a recorded rate.
+            if (c.Certificate is { } cert && cert.UsdExchangeRateDate46.HasValue)
+            {
+                s.Date46 = cert.Date46;
+                s.UsdExchangeRateDate46 = cert.UsdExchangeRateDate46;
             }
             if (c.Deduction != null) s.Status = "DEDUCTED";
             else if (c.ReleaseBlocked) s.Status = c.Completion != null ? "FREE_ZONE_PROCEDURES_COMPLETED" : "CUSTOMS_RELEASE_HOLD";
@@ -309,6 +315,7 @@ public static class CustomsWorkflowEndpoints
                 Check(Has(p.CertificateNumber)&&Has(p.PreliminaryNumber)&&Has(p.InterestedParty)&&
                     DateOnly.TryParseExact(p.Date46,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.None,out _),"INVALID_CERTIFICATE");
+                Check(p.UsdExchangeRateDate46 is > 0,"INVALID_DATE46_USD_RATE");
                 Check(s.Status=="READY_FOR_DEDUCTION"&&s.Items is {Count:>0},"SOURCE_CERTIFICATE_NOT_READY",409);
                 if(c.Certificate==null) Check(p.Revision==1,"FIRST_REVISION_MUST_BE_ONE",409);
                 else
@@ -317,6 +324,8 @@ public static class CustomsWorkflowEndpoints
                     Check(p.CertificateNumber==c.Certificate.CertificateNumber&&p.Revision==c.Certificate.Revision+1&&
                         Has(p.CorrectionNote,2000),"INVALID_CORRECTION_REVISION",409);
                 }
+                s.Date46=p.Date46;
+                s.UsdExchangeRateDate46=p.UsdExchangeRateDate46;
                 c.Certificate=p;c.CertificateSnapshot=s;c.Discrepancy=null;
             },ct)));
         api.MapPost("/workflow/discrepancies",(DiscrepancyNotice p,CustomsWorkflowStore db,CancellationToken ct)=>

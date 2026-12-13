@@ -57,6 +57,10 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
  <p id="receivedResendReason" hidden aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
  <div class="row" style="margin-top:16px"><div><label for="taxRegistration">رقم التسجيل الضريبي (9 أرقام)</label><input id="taxRegistration" dir="ltr" inputmode="numeric" placeholder="010000001"/></div><button id="saveTaxRegistration" type="button">حفظ الرقم الضريبي للشحنة</button></div>
  <p class="muted">تعديل بيانات الاختبار في مصدر الشحنة فقط؛ لا يغير نسخة شهادة منشورة. أعد الاستعلام من Gateway.</p>
+ <h3>الفواتير والحاويات لنفس ACI</h3>
+ <p id="collectionSummary" aria-live="polite">—</p>
+ <div class="row"><div><label for="newInvoiceNumber">رقم الفاتورة</label><input id="newInvoiceNumber"/></div><div><label for="newInvoiceValue">القيمة</label><input id="newInvoiceValue" type="number" min="0" step="any"/></div><div><label for="newInvoiceCurrency">عملة الفاتورة</label><input id="newInvoiceCurrency"/></div><button id="addInvoice" type="button">إضافة فاتورة</button></div>
+ <div class="row"><div><label for="newContainerNumber">رقم الحاوية</label><input id="newContainerNumber"/></div><div><label for="newContainerDescription">وصف الحاوية</label><input id="newContainerDescription"/></div><button id="addContainer" type="button">إضافة حاوية</button></div>
  <pre id="details">—</pre>
 </section>
 <section class="panel">
@@ -78,6 +82,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
  </div>
  <div class="row">
   <div><label for="date46">تاريخ 46</label><input id="date46" type="date"/></div>
+  <div><label for="usdExchangeRateDate46">سعر الدولار في تاريخ 46 (جنيه / دولار)</label><input id="usdExchangeRateDate46" type="number" min="0" step="any" placeholder="سعر يومي معتمد"/></div>
   <div><label for="interestedParty">صاحب الشأن</label><input id="interestedParty"/></div>
   <div><label for="correctionNote">سبب / وصف التصحيح عند المراجعة الجديدة</label><input id="correctionNote"/></div>
  </div>
@@ -124,6 +129,7 @@ function showReadOnlyDetails(s){
  el("receivedResendReason").hidden=!reason;
  el("receivedResendReason").textContent=reason?"سبب إعادة الإرسال: "+reason:"";
  el("details").textContent=s?JSON.stringify(s,null,2):"—";
+ el("collectionSummary").textContent=s?(s.invoices||[]).length+" فاتورة / "+(s.containers||[]).length+" حاوية":"—";
  const procedure=s?.releaseProcedure;
  el("releaseSummary").textContent=procedure?[
  "سبب الإيقاف: "+procedure.holdReason,
@@ -143,6 +149,7 @@ function show(s){
  updateResendField();
  showReadOnlyDetails(s);
  el("taxRegistration").value=s.taxRegistrationNumber||"";
+ el("date46").value=s.date46||"";el("usdExchangeRateDate46").value=s.usdExchangeRateDate46??"";
  const p=s.releaseProcedure;
  el("holdRef").value=p?.holdReference||"";el("holdReason").value=p?.holdReason||"";el("resumeRef").value=p?.customsResumeReference||"";
  el("releaseHold").disabled=!!p||s.status==="DEDUCTED";
@@ -216,6 +223,31 @@ el("saveTaxRegistration").addEventListener("click",async()=>{
   message("تم حفظ رقم التسجيل الضريبي في مصدر الشحنة التجريبي؛ أعد الاستعلام من Gateway",true);
  }catch(e){}
 });
+async function addCollection(kind){
+ const acid=el("aci").value.trim();
+ if(!/^[0-9]{19}$/.test(acid)){message("حدد ACI صالحًا",false);return}
+ const button=el(kind==="invoices"?"addInvoice":"addContainer");
+ button.disabled=true;
+ try{
+  const shipment=await call("/shipments/"+encodeURIComponent(acid));
+  const rows=shipment[kind]||[];
+  if(kind==="invoices"){
+   const number=el("newInvoiceNumber").value.trim(),currency=el("newInvoiceCurrency").value.trim(),raw=el("newInvoiceValue").value,value=Number(raw);
+   if(!number||!currency||!raw||!Number.isFinite(value)||value<0||rows.some(x=>x.number===number))throw Error("أدخل فاتورة صالحة برقم غير مكرر");
+   rows.push({number,value,currency});
+  }else{
+   const number=el("newContainerNumber").value.trim(),description=el("newContainerDescription").value.trim();
+   if(!number||rows.some(x=>x.number===number))throw Error("أدخل رقم حاوية غير مكرر");
+   rows.push({number,description});
+  }
+  shipment[kind]=rows;
+  await call("/admin/import","POST",{shipments:[shipment]});await load();
+  if(el("aci").value.trim()===acid)show(await call("/shipments/"+encodeURIComponent(acid)));
+  message("تم حفظ القائمة في مصدر بيانات الاختبار؛ أعد الاستعلام من Gateway",true);
+ }catch(e){message(e.message,false)}finally{button.disabled=false}
+}
+el("addInvoice").addEventListener("click",()=>addCollection("invoices"));
+el("addContainer").addEventListener("click",()=>addCollection("containers"));
 el("import").addEventListener("click",async()=>{
  try{
   const input=JSON.parse(el("jsonInput").value);const out=await call("/admin/import","POST",input);
@@ -230,14 +262,14 @@ async function readWorkflow(){
  const aci=el("aci").value.trim();
  if(!/^[0-9]{19}$/.test(aci)){message("حدد ACI من 19 رقمًا",false);return}
  try{const w=await call("/workflow/"+encodeURIComponent(aci));el("workflowView").textContent=JSON.stringify(w,null,2);
-  if(w.certificate){el("certificateNo").value=w.certificate.certificateNumber;el("revision").value=w.certificate.revision+(w.discrepancy?1:0);}
+  if(w.certificate){el("certificateNo").value=w.certificate.certificateNumber;el("revision").value=w.certificate.revision+(w.discrepancy?1:0);el("date46").value=w.certificate.date46||"";el("usdExchangeRateDate46").value=w.certificate.usdExchangeRateDate46??"";}
   message("تم عرض دورة الإقرار والاستلام",true)
  }catch(e){el("workflowView").textContent="—"}
 }
 el("workflowRead").addEventListener("click",readWorkflow);
 el("publishCertificate").addEventListener("click",async()=>{
  const body={messageId:crypto.randomUUID(),acid:el("aci").value.trim(),certificateNumber:el("certificateNo").value.trim(),
- revision:Number(el("revision").value),preliminaryNumber:el("preliminaryNo").value.trim(),date46:el("date46").value,
+ revision:Number(el("revision").value),preliminaryNumber:el("preliminaryNo").value.trim(),date46:el("date46").value,usdExchangeRateDate46:Number(el("usdExchangeRateDate46").value),
  interestedParty:el("interestedParty").value.trim(),correctionNote:el("correctionNote").value.trim()};
  try{await call("/admin/workflow/publish-certificate","POST",body);await readWorkflow();message("تم نشر نسخة الشهادة في مصدر البيانات",true)}catch(e){}
 });
