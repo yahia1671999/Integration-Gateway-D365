@@ -36,11 +36,29 @@ public sealed class Shipment
     public string ShippingDate { get; set; } = "";
     public string DischargeDate { get; set; } = "";
     public List<ContainerInfo> Containers { get; set; } = [];
+    // Legacy scalar fields are retained for existing data and old consumers. The array is canonical.
+    private List<InvoiceInfo>? invoices;
+    public List<InvoiceInfo> Invoices
+    {
+        get => invoices ?? (string.IsNullOrWhiteSpace(InvoiceNumber) && InvoiceValue == 0 && string.IsNullOrWhiteSpace(Currency)
+            ? [] : [new InvoiceInfo(InvoiceNumber, InvoiceValue, Currency)]);
+        set => invoices = value;
+    }
+    public void NormalizeInvoices()
+    {
+        invoices = Invoices;
+        var first = invoices.FirstOrDefault();
+        InvoiceNumber = first?.Number ?? "";
+        InvoiceValue = first?.Value ?? 0;
+        Currency = first?.Currency ?? "";
+    }
     public string InvoiceNumber { get; set; } = "";
     public decimal InvoiceValue { get; set; }
     public string Currency { get; set; } = "";
     public string DeclarationNumber { get; set; } = "";
     public string DeclarationDate { get; set; } = "";
+    public string? Date46 { get; set; }
+    public decimal? UsdExchangeRateDate46 { get; set; }
     public string Area { get; set; } = "";
     public string Declarant { get; set; } = "";
     public string Commodity { get; set; } = "";
@@ -53,6 +71,7 @@ public sealed class Shipment
     public List<DeclarationItem> Items { get; set; } = [];
 }
 
+public sealed record InvoiceInfo(string Number, decimal Value, string Currency);
 public sealed class ContainerInfo
 {
     public string Number { get; set; } = "";
@@ -97,7 +116,14 @@ public static class ShipmentRules
             !Regex.IsMatch(s.TaxRegistrationNumber, @"\A[0-9]{9}\z")))
             issues.Add("taxRegistrationNumber: expected 9 ASCII digits as text or empty for legacy records");
         if (string.IsNullOrWhiteSpace(s.BillNumber)) issues.Add("billNumber is required");
-        if (s.InvoiceValue < 0) issues.Add("invoiceValue must be non-negative");
+        if (s.Invoices.Any(i => i is null || string.IsNullOrWhiteSpace(i.Number) || i.Value < 0 || string.IsNullOrWhiteSpace(i.Currency)) ||
+            s.Invoices.Select(i => i?.Number).Distinct(StringComparer.Ordinal).Count() != s.Invoices.Count)
+            issues.Add("invoices: number and currency required, value non-negative, unique number per ACI");
+        if ((s.Date46 is not null || s.UsdExchangeRateDate46.HasValue) &&
+            (!DateOnly.TryParseExact(s.Date46, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out _) || s.UsdExchangeRateDate46 is not > 0))
+            issues.Add("date46 and positive usdExchangeRateDate46 must be provided together");
+        if (issues.Count == 0) s.NormalizeInvoices();
         if (!AllowedStatuses.Contains(s.Status)) issues.Add("invalid declaration status");
         if ((s.Status is "CUSTOMS_RELEASE_HOLD" or "FREE_ZONE_PROCEDURES_COMPLETED") &&
             (s.ReleaseProcedure is null || string.IsNullOrWhiteSpace(s.ReleaseProcedure.HoldReason)))
@@ -132,7 +158,7 @@ public static class ShipmentRules
         dischargePort = s.DischargePort, shippingDate = s.ShippingDate,
         dischargeDate = s.DischargeDate, containers = s.Containers,
         containerCount = s.Containers.Count,
-        invoices = new[] { new { number = s.InvoiceNumber, value = s.InvoiceValue, currency = s.Currency } },
+        invoices = s.Invoices, date46 = s.Date46, usdExchangeRateDate46 = s.UsdExchangeRateDate46,
         area = s.Area, declarant = s.Declarant, customsFee = s.CustomsFee,
         declaredValue = s.DeclaredValue, declarationStatus = s.Status, reason = s.Reason, releaseProcedure = s.ReleaseProcedure,
         deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED", items = s.Items

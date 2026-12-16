@@ -256,3 +256,10 @@ Production normalization/migrations and searchable per-line item indexes are **n
 | completedAt | datetime offset or null | D365 completion timestamp |
 | customsResumeReference, customsResumedAt | string / datetime offset or null | NAFEZA confirmation of resumption |
 Treasury referral, assessed/paid amounts, payment status, currency and receipt details stay in D365, not the releaseProcedure projection. Gateway list, lookup, declarations and D365 mapping preview use this same non-financial object. Prior local mock files remain intact; legacy completed outcomes are projected without financial fields. One hold cycle per ACI in MVP.
+
+
+## Contract amendment: Date 46 and invoice cardinality
+
+This section supersedes earlier single-invoice descriptions. Shipment and MockShipment now expose `invoices: List<InvoiceInfo>` (MockInvoice in mock), where each row has `number: string`, `value: decimal`, `currency: string`. Multiple invoices and containers are independent 1:N child lists per ACI. Invoice numbers must be unique per ACI, values nonnegative, number/currency nonblank. Legacy scalar invoiceNumber/invoiceValue/currency remain first-invoice compatibility fields, not totals; old data is read as a one-element list when populated. Never sum different currencies. Excel Invoices contains one row per invoice with repeated ACI; Declarations contains date46 and usdExchangeRateDate46.
+
+`date46: string?` (yyyy-MM-dd) and `usdExchangeRateDate46: decimal?` (EGP for 1 USD, strictly positive) are independent import data; both absent for older shipments or both present. New certificate publications require a positive daily USD rate and date46; the published snapshot preserves both, with versioned correction. The mock accepts the explicitly supplied test rate; production source and official mapping are not approved. No automatic FX lookup, invoice conversion or item exchangeRate changes are performed. Existing certificates lacking a rate remain readable. Gateway lookup, declaration response, D365 preview and mock certificate response carry these fields. D365-to-NAFEZA approval messages remain unchanged.
