@@ -76,7 +76,8 @@ public static class MockWorkflowRoutes
             IConfiguration cfg,HttpContext http,CancellationToken ct)=>
             Run(mode,cfg,http,db,relay,acid,"CERTIFICATE_LOOKUP","/api/v1/workflow/"+Uri.EscapeDataString(acid)+"/certificate",null,ct));
         foreach(var pair in new[] {("payment-approval","PAYMENT_APPROVAL"),("discrepancies","DISCREPANCY"),
-            ("deduction-approval","DEDUCTION_APPROVAL"),("free-zone-completion","FREE_ZONE_COMPLETION")})
+            ("deduction-approval","DEDUCTION_APPROVAL"),("deduction-confirmation","D365_DEDUCTION_CONFIRMATION"),
+            ("free-zone-completion","FREE_ZONE_COMPLETION")})
         {
             var route=pair.Item1;
             var action=pair.Item2;
@@ -120,7 +121,7 @@ public static class MockWorkflowRoutes
             var result=await relay.Relay(route,body,ct);
             if(shipmentStatus is not null && result.Status is >=200 and <300)
                 await db.SetStatusAsync(acid!,shipmentStatus,ct);
-            if(action=="DEDUCTION_APPROVAL" && result.Status is >=200 and <300)
+            if((action is "DEDUCTION_APPROVAL" or "D365_DEDUCTION_CONFIRMATION") && result.Status is >=200 and <300)
                 await db.SetStatusAsync(acid!,"DEDUCTED",ct);
             await Log(result.Status);
             return Results.Content(result.Body,"application/json",Encoding.UTF8,result.Status);

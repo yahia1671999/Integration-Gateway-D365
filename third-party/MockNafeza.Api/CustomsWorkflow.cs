@@ -23,6 +23,10 @@ public sealed record DeductionApproval(Guid MessageId, string Acid, string Certi
     int Revision, string ImportPermitNumber, string TransactionId, string QuotaCode,
     decimal CustomsAcceptedValue, decimal RationedValue, decimal DeductedAmount,
     decimal RemainingQuota, string Currency, DateTimeOffset ApprovedAt);
+public sealed record DynamicsDeductionConfirmation(Guid MessageId, string Acid, string TransactionId,
+    string? QuotaCode = null, decimal? DeductedAmount = null, string? Currency = null);
+public sealed record DeductionReviewRequest(Guid MessageId, string Acid);
+public sealed record DynamicsDeductionReversal(Guid MessageId, string Acid, Guid ApprovalMessageId);
 public sealed record QuotaDeductionTotal(string QuotaCode, string Currency, decimal TotalDeductedAmount);
 public sealed record CertificatePublish(Guid MessageId, string Acid, string CertificateNumber,
     int Revision, string PreliminaryNumber, string Date46, string InterestedParty,
@@ -50,12 +54,18 @@ public sealed class CustomsCase
     public MockShipment? CertificateSnapshot { get; set; }
     public DiscrepancyNotice? Discrepancy { get; set; }
     public DeductionApproval? Deduction { get; set; }
+    public DynamicsDeductionConfirmation? DynamicsDeduction { get; set; }
+    public string? DeductionReviewStatus { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasDeduction => Deduction != null || DynamicsDeduction != null;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool DeductionCompleted => HasDeduction && DeductionReviewStatus is null;
     public List<StoredMessage> Messages { get; set; } = [];
-    public string Stage => Deduction != null ? "DEDUCTION_APPROVED" :
+    public string Stage => DeductionReviewStatus ?? (DeductionCompleted ? "DEDUCTION_APPROVED" :
         ReleaseBlocked ? (Completion != null ? "FREE_ZONE_PROCEDURES_COMPLETED" : "CUSTOMS_RELEASE_HOLD") :
         Discrepancy != null ? "CORRECTION_REQUIRED" :
         Certificate != null ? "CERTIFICATE_PUBLISHED" :
-        Payment != null ? "PAYMENT_APPROVED" : "AWAITING_PAYMENT_APPROVAL";
+        Payment != null ? "PAYMENT_APPROVED" : "AWAITING_PAYMENT_APPROVAL");
 }
 
 public sealed class WorkflowError(int status, string code) : Exception(code)
@@ -125,7 +135,8 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
                 s.ReleaseProcedure = new(hold.HoldReference,hold.HoldReason,hold.HeldAt,
                     decision?.DecisionReference,decision?.Decision,completed?.CompletedAt,c.ReleaseResume?.CustomsResumeReference,c.ReleaseResume?.ResumedAt);
             }
-            if (c.Deduction != null) s.Status = "DEDUCTED";
+            if (c.DeductionReviewStatus is { } reviewStatus) s.Status = reviewStatus;
+            else if (c.DeductionCompleted) s.Status = "DEDUCTED";
             else if (c.ReleaseBlocked) s.Status = c.Completion != null ? "FREE_ZONE_PROCEDURES_COMPLETED" : "CUSTOMS_RELEASE_HOLD";
         }
         if (s.Status != "SHIPMENT_RECEIVED") s.Reason = null;
@@ -152,11 +163,18 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
         await mutex.WaitAsync(ct);
         try
         {
-            return cases.Values.Select(c => c.Deduction).OfType<DeductionApproval>()
+            var dynamicsTotals = cases.Values.Select(c => c.DynamicsDeduction)
+                .OfType<DynamicsDeductionConfirmation>()
+                .Where(d => d.DeductedAmount.HasValue && d.QuotaCode != null && d.Currency != null)
+                .Select(d => new QuotaDeductionTotal(d.QuotaCode!, d.Currency!, d.DeductedAmount!.Value));
+            var historicalTotals = cases.Values.Where(c => c.DynamicsDeduction?.DeductedAmount is null)
+                .Select(c => c.Deduction).OfType<DeductionApproval>()
+                .Select(d => new QuotaDeductionTotal(d.QuotaCode, d.Currency, d.DeductedAmount));
+            return dynamicsTotals.Concat(historicalTotals)
                 .GroupBy(d => (QuotaCode: d.QuotaCode.Trim(), d.Currency))
                 .OrderBy(g => g.Key.QuotaCode, StringComparer.Ordinal)
                 .ThenBy(g => g.Key.Currency, StringComparer.Ordinal)
-                .Select(g => new QuotaDeductionTotal(g.Key.QuotaCode, g.Key.Currency, g.Sum(d => d.DeductedAmount)))
+                .Select(g => new QuotaDeductionTotal(g.Key.QuotaCode, g.Key.Currency, g.Sum(d => d.TotalDeductedAmount)))
                 .ToList();
         }
         finally { mutex.Release(); }
@@ -166,10 +184,17 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
         await mutex.WaitAsync(ct);
         try
         {
-            if (cases.TryGetValue(acid, out var c) && c.Deduction != null)
+            if (cases.TryGetValue(acid, out var c) && c.DeductionCompleted)
                 throw new WorkflowError(409,"DEDUCTION_ALREADY_APPROVED");
             if (c?.ReleaseBlocked == true) throw new WorkflowError(409,"CUSTOMS_RELEASE_HOLD_ACTIVE");
-            return await shipments.ChangeStatusAsync(acid,status,reason,ct);
+            var updated = await shipments.ChangeStatusAsync(acid,status,reason,ct);
+            if (updated && c?.DeductionReviewStatus is not null)
+            {
+                var next = Clone(cases);
+                next[acid].DeductionReviewStatus = status;
+                await Save(next,ct);
+            }
+            return updated;
         }
         finally { mutex.Release(); }
     }
@@ -178,7 +203,7 @@ public sealed class CustomsWorkflowStore(IConfiguration config, MockShipmentStor
         await mutex.WaitAsync(ct);
         try
         {
-            if (batch.Any(s=>cases.TryGetValue(s.Acid,out var c)&&c.Deduction!=null))
+            if (batch.Any(s=>cases.TryGetValue(s.Acid,out var c)&&c.HasDeduction))
                 throw new WorkflowError(409,"DEDUCTION_ALREADY_APPROVED");
             if (batch.Any(s=>cases.TryGetValue(s.Acid,out var c)&&c.ReleaseBlocked))
                 throw new WorkflowError(409,"CUSTOMS_RELEASE_HOLD_ACTIVE");
@@ -259,9 +284,9 @@ public static class CustomsWorkflowEndpoints
             Execute(async () => new { success = true, testOnly = true, quotas = await db.ListQuotaTotals(ct) }));
         api.MapGet("/workflow/{acid}", (string acid,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>{var c=await db.Get(acid,ct);return new {success=true,testOnly=true,
-                c.Acid,c.Stage,c.Payment,c.Certificate,c.Discrepancy,c.Deduction,
+                c.Acid,c.Stage,c.Payment,c.Certificate,c.Discrepancy,c.Deduction,c.DynamicsDeduction,
                 c.ReleaseHold,freeZoneCompletion=c.Completion,c.ReleaseResume,c.ReleaseBlocked,
-                deductionCompleted=c.Deduction!=null,
+                c.DeductionCompleted,
                 messages=c.Messages.Where(m=>m.Operation is not ("FREE_ZONE_PAYMENT" or "FREE_ZONE_DECISION")).Select(m=>m.Receipt)};}));
         api.MapGet("/workflow/{acid}/certificate", (string acid,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>{var c=await db.Get(acid,ct);
@@ -271,7 +296,7 @@ public static class CustomsWorkflowEndpoints
                 return new {success=true,testOnly=true,certificate=c.Certificate,shipment=c.CertificateSnapshot};}));
         api.MapPost("/admin/workflow/release-hold",(ReleaseHoldNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>await db.Apply(p.Acid,p.MessageId,"CUSTOMS_RELEASE_HOLD",p,(c,s)=>{
-                Check(c.Deduction==null,"DEDUCTION_ALREADY_APPROVED",409);
+                Check(!c.HasDeduction,"DEDUCTION_ALREADY_APPROVED",409);
                 Check(c.ReleaseHold==null,"RELEASE_HOLD_ALREADY_EXISTS",409);
                 Check(Has(p.HoldReference)&&Has(p.HoldReason,2000)&&Date(p.HeldAt),"INVALID_RELEASE_HOLD");
                 c.ReleaseHold=p;
@@ -305,7 +330,7 @@ public static class CustomsWorkflowEndpoints
             Execute(async()=>await db.Apply(p.Acid,p.MessageId,"CERTIFICATE_PUBLICATION",p,(c,s)=>{
                 Check(!c.ReleaseBlocked,"CUSTOMS_RELEASE_HOLD_ACTIVE",409);
                 Check(c.Payment!=null,"PAYMENT_APPROVAL_REQUIRED",409);
-                Check(c.Deduction==null,"DEDUCTION_ALREADY_APPROVED",409);
+                Check(!c.HasDeduction,"DEDUCTION_ALREADY_APPROVED",409);
                 Check(Has(p.CertificateNumber)&&Has(p.PreliminaryNumber)&&Has(p.InterestedParty)&&
                     DateOnly.TryParseExact(p.Date46,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.None,out _),"INVALID_CERTIFICATE");
@@ -321,7 +346,7 @@ public static class CustomsWorkflowEndpoints
             },ct)));
         api.MapPost("/workflow/discrepancies",(DiscrepancyNotice p,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>await db.Apply(p.Acid,p.MessageId,"DISCREPANCY",p,(c,s)=>{
-                Check(c.Deduction==null,"DEDUCTION_ALREADY_APPROVED",409);
+                Check(!c.HasDeduction,"DEDUCTION_ALREADY_APPROVED",409);
                 Check(c.Certificate!=null&&c.Certificate.CertificateNumber==p.CertificateNumber&&
                     c.Certificate.Revision==p.Revision,"CERTIFICATE_REVISION_MISMATCH",409);
                 Check(c.Discrepancy==null,"DISCREPANCY_ALREADY_OPEN",409);
@@ -330,7 +355,7 @@ public static class CustomsWorkflowEndpoints
             },ct)));
         api.MapPost("/workflow/deduction-approval",(DeductionApproval p,CustomsWorkflowStore db,CancellationToken ct)=>
             Execute(async()=>await db.Apply(p.Acid,p.MessageId,"DEDUCTION_APPROVAL",p,(c,s)=>{
-                Check(c.Deduction==null,"DEDUCTION_ALREADY_APPROVED",409);
+                Check(!c.HasDeduction,"DEDUCTION_ALREADY_APPROVED",409);
                 Check(!c.ReleaseBlocked,"CUSTOMS_RELEASE_HOLD_ACTIVE",409);
                 Check(c.Payment!=null&&c.Certificate!=null&&c.Discrepancy==null,"CERTIFICATE_NOT_ELIGIBLE",409);
                 Check(s.Status=="READY_FOR_DEDUCTION","SOURCE_CERTIFICATE_NOT_READY",409);
@@ -341,6 +366,45 @@ public static class CustomsWorkflowEndpoints
                 Check(string.IsNullOrWhiteSpace(s.QuotaCode) || s.QuotaCode.Trim() == p.QuotaCode.Trim(),
                     "QUOTA_CODE_MISMATCH",409);
                 c.Deduction=p;
+            },ct)));
+        api.MapPost("/workflow/deduction-confirmation",(DynamicsDeductionConfirmation p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"D365_DEDUCTION_CONFIRMATION",p,(c,s)=>{
+                Check(Has(p.TransactionId),"INVALID_D365_TRANSACTION",400);
+                if (p.DeductedAmount.HasValue || p.QuotaCode != null || p.Currency != null)
+                    Check(p.DeductedAmount > 0 && Has(p.QuotaCode) && Currency(p.Currency),"INVALID_D365_DEDUCTION_TOTAL");
+                if(c.DynamicsDeduction is { } previous)
+                {
+                    Check(previous.TransactionId==p.TransactionId,"DEDUCTION_ALREADY_APPROVED",409);
+                    if (previous.DeductedAmount.HasValue && p.DeductedAmount.HasValue)
+                        Check(previous.DeductedAmount == p.DeductedAmount && previous.QuotaCode == p.QuotaCode &&
+                            previous.Currency == p.Currency,"D365_DEDUCTION_TOTAL_MISMATCH",409);
+                    if (c.DeductionReviewStatus is not null)
+                        Check(c.DeductionReviewStatus=="READY_FOR_DEDUCTION","SOURCE_CERTIFICATE_NOT_READY",409);
+                    if (!previous.DeductedAmount.HasValue && p.DeductedAmount.HasValue)
+                        c.DynamicsDeduction = p;
+                }
+                else
+                {
+                    Check(!c.HasDeduction || c.DeductionReviewStatus != null,"DEDUCTION_ALREADY_APPROVED",409);
+                    Check(!c.ReleaseBlocked,"CUSTOMS_RELEASE_HOLD_ACTIVE",409);
+                    Check(c.Discrepancy==null,"CORRECTION_REQUIRED",409);
+                    Check((c.DeductionReviewStatus ?? s.Status)=="READY_FOR_DEDUCTION","SOURCE_CERTIFICATE_NOT_READY",409);
+                    c.DynamicsDeduction=p;
+                }
+                c.DeductionReviewStatus = null;
+            },ct)));
+        api.MapPost("/admin/workflow/reopen-deduction-review",(DeductionReviewRequest p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"REOPEN_DEDUCTION_REVIEW",p,(c,s)=>{
+                Check(c.HasDeduction,"DEDUCTION_APPROVAL_REQUIRED",409);
+                Check(!c.ReleaseBlocked,"CUSTOMS_RELEASE_HOLD_ACTIVE",409);
+                c.DeductionReviewStatus = "UNDER_REVIEW";
+            },ct)));
+        api.MapPost("/admin/workflow/reverse-dynamics-deduction",(DynamicsDeductionReversal p,CustomsWorkflowStore db,CancellationToken ct)=>
+            Execute(async()=>await db.Apply(p.Acid,p.MessageId,"D365_DEDUCTION_REVERSAL",p,(c,s)=>{
+                Check(c.DeductionReviewStatus=="UNDER_REVIEW" && !c.ReleaseBlocked,"DEDUCTION_REVIEW_REQUIRED",409);
+                Check(c.Deduction is null && c.DynamicsDeduction?.MessageId==p.ApprovalMessageId,
+                    "D365_DEDUCTION_APPROVAL_MISMATCH",409);
+                c.DynamicsDeduction=null;
             },ct)));
     }
 }
