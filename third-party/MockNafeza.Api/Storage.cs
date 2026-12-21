@@ -104,6 +104,31 @@ public sealed class MockShipmentStore(IConfiguration config)
         finally { _mutex.Release(); }
     }
 
+    public async Task<bool> ChangeDeclarationPartsAsync(DeclarationPartsChange p, CancellationToken ct)
+    {
+        await _mutex.WaitAsync(ct);
+        try
+        {
+            var index = _shipments.FindIndex(x => x.Acid == p.Acid);
+            if (index < 0) return false;
+            var copy = Clone(_shipments[index]);
+            copy.DeclarationYear = p.DeclarationYear;
+            copy.DeclarationPart2 = p.DeclarationPart2;
+            copy.DeclarationPart3 = p.DeclarationPart3;
+            copy.DeclarationPart4 = p.DeclarationPart4;
+            copy.DeclarationPart5 = p.DeclarationPart5;
+            copy.DeclarationPart6 = p.DeclarationPart6;
+            if (MockValidation.Validate(copy).Count > 0)
+                throw new WorkflowError(422,"INVALID_DECLARATION_PARTS");
+            var next = new List<MockShipment>(_shipments);
+            next[index] = copy;
+            await PersistLockedAsync(ct, next);
+            _shipments = next;
+            return true;
+        }
+        finally { _mutex.Release(); }
+    }
+
     public async Task<bool> ChangeTaxRegistrationAsync(string aci, string tax, CancellationToken ct)
     {
         await _mutex.WaitAsync(ct);

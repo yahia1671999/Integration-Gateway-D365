@@ -55,7 +55,19 @@ public sealed class Shipment
     public string InvoiceNumber { get; set; } = "";
     public decimal InvoiceValue { get; set; }
     public string Currency { get; set; } = "";
+    // Legacy identifier remains a stable lookup key; the six components are independent source fields.
     public string DeclarationNumber { get; set; } = "";
+    public int? DeclarationYear { get; set; }
+    public string? DeclarationPart2 { get; set; }
+    public string? DeclarationPart3 { get; set; }
+    public string? DeclarationPart4 { get; set; }
+    public string? DeclarationPart5 { get; set; }
+    public string? DeclarationPart6 { get; set; }
+    public string? PreliminaryNumber { get; set; }
+    // Read-only computed value in EGP, never the rationed amount.
+    public decimal CustomsAcceptedValue => Items?.Sum(x => x.FinalValue) ?? 0m;
+    public Guid? DeductionApprovalMessageId { get; set; }
+    public DateTimeOffset? DeductionApprovedAt { get; set; }
     public string DeclarationDate { get; set; } = "";
     public string? Date46 { get; set; }
     public decimal? UsdExchangeRateDate46 { get; set; }
@@ -116,6 +128,17 @@ public static class ShipmentRules
             !Regex.IsMatch(s.TaxRegistrationNumber, @"\A[0-9]{9}\z")))
             issues.Add("taxRegistrationNumber: expected 9 ASCII digits as text or empty for legacy records");
         if (string.IsNullOrWhiteSpace(s.BillNumber)) issues.Add("billNumber is required");
+        var parts = new string?[] { s.DeclarationPart2, s.DeclarationPart3, s.DeclarationPart4, s.DeclarationPart5, s.DeclarationPart6 };
+        if (s.DeclarationYear.HasValue || parts.Any(x => x is not null))
+        {
+            if (s.DeclarationYear is not (>= 1000 and <= 9999) || parts.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 100))
+                issues.Add("declaration: all six components are required together; four-digit year and nonblank text components");
+            else if (string.IsNullOrWhiteSpace(s.DeclarationNumber))
+                s.DeclarationNumber = string.Join("/", new[] { s.DeclarationYear.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) }.Concat(parts));
+        }
+        if (s.PreliminaryNumber is { Length: > 200 }) issues.Add("preliminaryNumber exceeds 200 characters");
+        if (s.DeductionApprovalMessageId == Guid.Empty || (s.DeductionApprovedAt.HasValue && !s.DeductionApprovalMessageId.HasValue))
+            issues.Add("invalid deduction approval metadata");
         if (s.Invoices.Any(i => i is null || string.IsNullOrWhiteSpace(i.Number) || i.Value < 0 || string.IsNullOrWhiteSpace(i.Currency)) ||
             s.Invoices.Select(i => i?.Number?.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Invoices.Count)
             issues.Add("invoices: number and currency required, value non-negative, unique number per ACI");
@@ -153,6 +176,9 @@ public static class ShipmentRules
         importerName = s.ImporterName, commercialRegister = s.CommercialRegister,
         taxRegistrationNumber = s.TaxRegistrationNumber, consignee = s.Consignee, shipmentType = s.ShipmentType,
         quotaCode = s.QuotaCode, declarationNumber = s.DeclarationNumber,
+        declarationYear = s.DeclarationYear, declarationPart2 = s.DeclarationPart2, declarationPart3 = s.DeclarationPart3, declarationPart4 = s.DeclarationPart4, declarationPart5 = s.DeclarationPart5, declarationPart6 = s.DeclarationPart6,
+        preliminaryNumber = s.PreliminaryNumber, customsAcceptedValue = s.CustomsAcceptedValue,
+        deductionApprovalMessageId = s.DeductionApprovalMessageId, deductionApprovedAt = s.DeductionApprovedAt,
         declarationDate = s.DeclarationDate, manifestNumber = s.ManifestNumber,
         billNumber = s.BillNumber, deliveryOrder = s.DeliveryOrder,
         commodity = s.Commodity, workstation = s.Workstation,

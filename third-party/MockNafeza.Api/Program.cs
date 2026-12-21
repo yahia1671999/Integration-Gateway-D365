@@ -61,7 +61,7 @@ api.MapGet("/declarations/{id}", async Task<IResult> (string id, CustomsWorkflow
 {
     var s = (await workflow.ListShipments(ct)).FirstOrDefault(x => x.DeclarationNumber == id);
     return s is null ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
-        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.Status, s.Reason, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Invoices, s.Date46, s.UsdExchangeRateDate46, s.Items, s.ReleaseProcedure, deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED" });
+        : Results.Ok(new { success = true, s.Acid, s.DeclarationNumber, s.DeclarationYear, s.DeclarationPart2, s.DeclarationPart3, s.DeclarationPart4, s.DeclarationPart5, s.DeclarationPart6, s.PreliminaryNumber, s.CustomsAcceptedValue, s.DeductionApprovalMessageId, s.DeductionApprovedAt, s.Status, s.Reason, s.ImporterName, s.CommercialRegister, s.TaxRegistrationNumber, s.Area, s.Declarant, s.Containers, s.Invoices, s.Date46, s.UsdExchangeRateDate46, s.Items, s.ReleaseProcedure, deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED" });
 });
 
 api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, CustomsWorkflowStore workflow, CancellationToken ct) =>
@@ -94,6 +94,17 @@ api.MapPost("/admin/status", async Task<IResult> (MockStatusChange? change, Cust
     }
 });
 
+api.MapPost("/admin/declaration-parts", async Task<IResult> (DeclarationPartsChange p, CustomsWorkflowStore workflow, CancellationToken ct) =>
+{
+    if (!MockValidation.IsAci(p.Acid)) return Results.BadRequest(new {success=false,error="INVALID_ACI_FORMAT"});
+    try
+    {
+        if (!await workflow.ChangeDeclarationParts(p, ct))
+            return Results.NotFound(new {success=false,error="ACI_NOT_FOUND"});
+        return Results.Ok(new {success=true,p.Acid});
+    }
+    catch (WorkflowError ex) { return Results.Json(new {success=false,error=ex.Message},statusCode:ex.Status); }
+});
 api.MapPost("/admin/tax-registration", async Task<IResult> (MockTaxRegistrationChange? change, MockShipmentStore store, CancellationToken ct) =>
 {
     if (change is null || !MockValidation.IsAci(change.Acid))
@@ -115,7 +126,7 @@ api.MapPost("/admin/import", async Task<IResult> (MockImportRequest? body, Custo
         return Results.Conflict(new { success = false, error = "DUPLICATE_OR_NULL_SHIPMENT" });
     if (ships.Any(x => x.ReleaseProcedure != null || x.Status is "CUSTOMS_RELEASE_HOLD" or "FREE_ZONE_PROCEDURES_COMPLETED"))
         return Results.Json(new { success = false, error = "RELEASE_WORKFLOW_REQUIRED" }, statusCode:409);
-    if (ships.Any(x => x.Status == "DEDUCTED"))
+    if (ships.Any(x => x.Status == "DEDUCTED" || x.DeductionApprovalMessageId != null || x.DeductionApprovedAt != null))
         return Results.Json(new { success = false, error = "DEDUCTION_APPROVAL_REQUIRED" }, statusCode:409);
     var errors = ships.SelectMany(MockValidation.Validate).Distinct().Take(20).ToList();
     if (errors.Count > 0)

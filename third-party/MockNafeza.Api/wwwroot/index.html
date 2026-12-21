@@ -61,6 +61,18 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
  <p id="collectionSummary" aria-live="polite">—</p>
  <div class="row"><div><label for="newInvoiceNumber">رقم الفاتورة</label><input id="newInvoiceNumber"/></div><div><label for="newInvoiceValue">القيمة</label><input id="newInvoiceValue" type="number" min="0" step="any"/></div><div><label for="newInvoiceCurrency">عملة الفاتورة</label><input id="newInvoiceCurrency"/></div><button id="addInvoice" type="button">إضافة فاتورة</button></div>
  <div class="row"><div><label for="newContainerNumber">رقم الحاوية</label><input id="newContainerNumber"/></div><div><label for="newContainerDescription">وصف الحاوية</label><input id="newContainerDescription"/></div><button id="addContainer" type="button">إضافة حاوية</button></div>
+ <h3>بيانات الاستيراد</h3>
+ <p id="importSummary" style="white-space:pre-wrap;overflow-wrap:anywhere">—</p>
+ <label>رقم الإقرار الجمركي – ست خانات من اليمين إلى اليسار</label>
+ <div dir="rtl" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px">
+ <div><label for="declarationYear">خانة 1</label><input id="declarationYear" inputmode="numeric" maxlength="4" aria-label="خانة 1"/></div>
+ <div><label for="declarationPart2">خانة 2</label><input id="declarationPart2" maxlength="100" aria-label="خانة 2"/></div>
+ <div><label for="declarationPart3">خانة 3</label><input id="declarationPart3" maxlength="100" aria-label="خانة 3"/></div>
+ <div><label for="declarationPart4">خانة 4</label><input id="declarationPart4" maxlength="100" aria-label="خانة 4"/></div>
+ <div><label for="declarationPart5">خانة 5</label><input id="declarationPart5" maxlength="100" aria-label="خانة 5"/></div>
+ <div><label for="declarationPart6">خانة 6</label><input id="declarationPart6" maxlength="100" aria-label="خانة 6"/></div>
+ </div>
+ <button id="saveDeclarationParts" type="button">حفظ خانات الإقرار</button>
  <pre id="details">—</pre>
 </section>
 <section class="panel">
@@ -129,6 +141,14 @@ function showReadOnlyDetails(s){
  el("receivedResendReason").hidden=!reason;
  el("receivedResendReason").textContent=reason?"سبب إعادة الإرسال: "+reason:"";
  el("details").textContent=s?JSON.stringify(s,null,2):"—";
+ el("importSummary").textContent=s?[
+ "المجمع الجمركي: "+(s.area||"—"),
+ "الرقم المبدئي للشهادة الجمركية: "+(s.preliminaryNumber||"—"),
+ "تاريخ 46: "+(s.date46||"—"),
+ "سعر الدولار لتاريخ 46: "+(s.usdExchangeRateDate46??"—"),
+ "القيمة المقبولة جمركيًا (جنيه): "+(s.customsAcceptedValue??"—"),
+ "رقم رسالة اعتماد التخصيم: "+(s.deductionApprovalMessageId||"—"),
+ "تاريخ ووقت اعتماد التخصيم: "+(s.deductionApprovedAt||"—")].join("\n"):"—";
  el("collectionSummary").textContent=s?(s.invoices||[]).length+" فاتورة / "+(s.containers||[]).length+" حاوية":"—";
  const procedure=s?.releaseProcedure;
  el("releaseSummary").textContent=procedure?[
@@ -149,6 +169,9 @@ function show(s){
  updateResendField();
  showReadOnlyDetails(s);
  el("taxRegistration").value=s.taxRegistrationNumber||"";
+ el("declarationYear").value=s.declarationYear??"";el("declarationPart2").value=s.declarationPart2??"";el("declarationPart3").value=s.declarationPart3??"";el("declarationPart4").value=s.declarationPart4??"";el("declarationPart5").value=s.declarationPart5??"";el("declarationPart6").value=s.declarationPart6??"";
+ el("preliminaryNo").value=s.preliminaryNumber||"";
+ el("saveDeclarationParts").disabled=locked;
  el("date46").value=s.date46||"";el("usdExchangeRateDate46").value=s.usdExchangeRateDate46??"";
  const p=s.releaseProcedure;
  el("holdRef").value=p?.holdReference||"";el("holdReason").value=p?.holdReason||"";el("resumeRef").value=p?.customsResumeReference||"";
@@ -185,6 +208,8 @@ window.addEventListener("focus",()=>load(true));
 el("status").addEventListener("change",updateResendField);
 el("aci").addEventListener("input",()=>{
  viewedAci=null;
+ el("declarationYear").value="";el("declarationPart2").value="";el("declarationPart3").value="";el("declarationPart4").value="";el("declarationPart5").value="";el("declarationPart6").value="";el("saveDeclarationParts").disabled=true;
+ el("preliminaryNo").value="";el("date46").value="";el("usdExchangeRateDate46").value="";
  el("status").disabled=false;el("save").disabled=false;el("status").value="NOT_READY";
  el("resendReason").value="";showReadOnlyDetails();updateResendField();
  el("holdRef").value="";el("holdReason").value="";el("resumeRef").value="";el("releaseSummary").textContent="—";
@@ -213,6 +238,14 @@ async function submitRelease(action,payload){
 }
 el("releaseHold").addEventListener("click",()=>submitRelease("release-hold",{holdReference:el("holdRef").value.trim(),holdReason:el("holdReason").value.trim(),heldAt:new Date().toISOString()}));
 el("releaseResume").addEventListener("click",()=>submitRelease("release-resume",{holdReference:el("holdRef").value.trim(),customsResumeReference:el("resumeRef").value.trim(),resumedAt:new Date().toISOString()}));
+el("saveDeclarationParts").disabled=true;
+el("saveDeclarationParts").addEventListener("click",async()=>{
+ const acid=el("aci").value.trim();
+ const declarationYear=el("declarationYear").value.trim();
+ const parts={declarationPart2:el("declarationPart2").value.trim(),declarationPart3:el("declarationPart3").value.trim(),declarationPart4:el("declarationPart4").value.trim(),declarationPart5:el("declarationPart5").value.trim(),declarationPart6:el("declarationPart6").value.trim()};
+ if(!/^[0-9]{19}$/.test(acid)||!/^\d{4}$/.test(declarationYear)||Object.values(parts).some(x=>!x)){message("استكمل الخانات الست ورقم ACI",false);return}
+ try{await call("/admin/declaration-parts","POST",{acid,declarationYear:Number(declarationYear),...parts});await load();if(el("aci").value.trim()===acid)show(await call("/shipments/"+encodeURIComponent(acid)));message("تم حفظ خانات الإقرار",true)}catch(e){}
+});
 el("saveTaxRegistration").addEventListener("click",async()=>{
  const acid=el("aci").value.trim();
  const tax=el("taxRegistration").value.replace(/[\s-]/g,"").replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0));
@@ -262,7 +295,7 @@ async function readWorkflow(){
  const aci=el("aci").value.trim();
  if(!/^[0-9]{19}$/.test(aci)){message("حدد ACI من 19 رقمًا",false);return}
  try{const w=await call("/workflow/"+encodeURIComponent(aci));el("workflowView").textContent=JSON.stringify(w,null,2);
-  if(w.certificate){el("certificateNo").value=w.certificate.certificateNumber;el("revision").value=w.certificate.revision+(w.discrepancy?1:0);el("date46").value=w.certificate.date46||"";el("usdExchangeRateDate46").value=w.certificate.usdExchangeRateDate46??"";}
+  if(w.certificate){el("certificateNo").value=w.certificate.certificateNumber;el("preliminaryNo").value=w.certificate.preliminaryNumber||"";el("revision").value=w.certificate.revision+(w.discrepancy?1:0);el("date46").value=w.certificate.date46||"";el("usdExchangeRateDate46").value=w.certificate.usdExchangeRateDate46??"";}
   message("تم عرض دورة الإقرار والاستلام",true)
  }catch(e){el("workflowView").textContent="—"}
 }
