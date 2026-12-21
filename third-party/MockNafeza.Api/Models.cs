@@ -42,7 +42,19 @@ public sealed class MockShipment
     public string InvoiceNumber { get; set; } = "";
     public decimal InvoiceValue { get; set; }
     public string Currency { get; set; } = "";
+    // Legacy identifier remains a stable lookup key; the six components are independent source fields.
     public string DeclarationNumber { get; set; } = "";
+    public int? DeclarationYear { get; set; }
+    public string? DeclarationPart2 { get; set; }
+    public string? DeclarationPart3 { get; set; }
+    public string? DeclarationPart4 { get; set; }
+    public string? DeclarationPart5 { get; set; }
+    public string? DeclarationPart6 { get; set; }
+    public string? PreliminaryNumber { get; set; }
+    // Read-only computed value in EGP, never the rationed amount.
+    public decimal CustomsAcceptedValue => Items?.Sum(x => x.FinalValue) ?? 0m;
+    public Guid? DeductionApprovalMessageId { get; set; }
+    public DateTimeOffset? DeductionApprovedAt { get; set; }
     public string DeclarationDate { get; set; } = "";
     public string? Date46 { get; set; }
     public decimal? UsdExchangeRateDate46 { get; set; }
@@ -75,6 +87,7 @@ public sealed class MockDeclarationItem
     public decimal FinalValue { get; set; }
     public string OriginCountry { get; set; } = "";
 }
+public sealed record DeclarationPartsChange(string Acid, int DeclarationYear, string DeclarationPart2, string DeclarationPart3, string DeclarationPart4, string DeclarationPart5, string DeclarationPart6);
 public sealed record MockStatusChange(string Acid, string Status, string? Reason);
 public sealed record MockImportRequest(List<MockShipment> Shipments);
 
@@ -98,6 +111,17 @@ public static class MockValidation
             !System.Text.RegularExpressions.Regex.IsMatch(s.TaxRegistrationNumber, @"\A[0-9]{9}\z")))
             errors.Add("taxRegistrationNumber: expected 9 ASCII digits as text or empty for legacy records");
         if (string.IsNullOrWhiteSpace(s.BillNumber)) errors.Add("billNumber is required");
+        var parts = new string?[] { s.DeclarationPart2, s.DeclarationPart3, s.DeclarationPart4, s.DeclarationPart5, s.DeclarationPart6 };
+        if (s.DeclarationYear.HasValue || parts.Any(x => x is not null))
+        {
+            if (s.DeclarationYear is not (>= 1000 and <= 9999) || parts.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 100))
+                errors.Add("declaration: all six components are required together; four-digit year and nonblank text components");
+            else if (string.IsNullOrWhiteSpace(s.DeclarationNumber))
+                s.DeclarationNumber = string.Join("/", new[] { s.DeclarationYear.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) }.Concat(parts));
+        }
+        if (s.PreliminaryNumber is { Length: > 200 }) errors.Add("preliminaryNumber exceeds 200 characters");
+        if (s.DeductionApprovalMessageId == Guid.Empty || (s.DeductionApprovedAt.HasValue && !s.DeductionApprovalMessageId.HasValue))
+            errors.Add("invalid deduction approval metadata");
         if (!Statuses.Contains(s.Status)) errors.Add("unsupported status");
         if (s.Invoices.Any(i => i is null || string.IsNullOrWhiteSpace(i.Number) || i.Value < 0 || string.IsNullOrWhiteSpace(i.Currency)) ||
             s.Invoices.Select(i => i?.Number).Distinct(StringComparer.Ordinal).Count() != s.Invoices.Count)

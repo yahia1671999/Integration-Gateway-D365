@@ -218,7 +218,7 @@ endpoints.MapGet("/declarations/{id}", async Task<IResult> (string id, IShipment
     var item = rows.FirstOrDefault(s => s.DeclarationNumber == id);
     return item is null
         ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
-        : Results.Ok(new { success = true, item.Acid, item.DeclarationNumber, item.Status,
+        : Results.Ok(new { success = true, item.Acid, item.DeclarationNumber, item.DeclarationYear, item.DeclarationPart2, item.DeclarationPart3, item.DeclarationPart4, item.DeclarationPart5, item.DeclarationPart6, item.PreliminaryNumber, item.CustomsAcceptedValue, item.DeductionApprovalMessageId, item.DeductionApprovedAt, item.Status,
             item.ImporterName, item.CommercialRegister, item.TaxRegistrationNumber,
             item.Area, item.Declarant, item.Containers, item.Invoices, item.Date46, item.UsdExchangeRateDate46, item.Items, item.Reason, item.ReleaseProcedure,
             deductionEnabled = item.Status == "READY_FOR_DEDUCTION", deductionCompleted = item.Status == "DEDUCTED" });
@@ -236,7 +236,7 @@ endpoints.MapPost("/simulator/import", async Task<IResult> (
         return Results.Conflict(new { error = "DUPLICATE_ACID_IN_BATCH" });
     if (items.Any(s => s?.ReleaseProcedure != null || s?.Status is "CUSTOMS_RELEASE_HOLD" or "FREE_ZONE_PROCEDURES_COMPLETED"))
         return Results.Conflict(new { error = "RELEASE_WORKFLOW_REQUIRED" });
-    if (items.Any(s => s?.Status == "DEDUCTED"))
+    if (items.Any(s => s?.Status == "DEDUCTED" || s?.DeductionApprovalMessageId != null || s?.DeductionApprovedAt != null))
         return Results.Conflict(new { error = "DEDUCTION_APPROVAL_REQUIRED" });
     var issues = items.SelectMany(s => ShipmentRules.Validate(s)).Distinct().Take(25).ToArray();
     if (issues.Length > 0) return Results.Json(new { error = "VALIDATION_FAILED", issues }, statusCode: 422);

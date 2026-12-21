@@ -70,6 +70,16 @@ paths:
                     type: array
                     items: {$ref: '#/components/schemas/Invoice'}
                   date46: {type: string, format: date, nullable: true}
+                  declarationYear: {type: integer, nullable: true, minimum: 1000, maximum: 9999}
+                  declarationPart2: {type: string, nullable: true, maxLength: 100}
+                  declarationPart3: {type: string, nullable: true, maxLength: 100}
+                  declarationPart4: {type: string, nullable: true, maxLength: 100}
+                  declarationPart5: {type: string, nullable: true, maxLength: 100}
+                  declarationPart6: {type: string, nullable: true, maxLength: 100}
+                  preliminaryNumber: {type: string, nullable: true}
+                  customsAcceptedValue: {type: number, readOnly: true, description: Sum of item finalValue in EGP}
+                  deductionApprovalMessageId: {type: string, format: uuid, nullable: true, readOnly: true}
+                  deductionApprovedAt: {type: string, format: date-time, nullable: true, readOnly: true}
                   usdExchangeRateDate46: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true}
                   deductionEnabled: {type: boolean}
                   deductionCompleted: {type: boolean, description: In MOCK indicates accepted reported approval only}
@@ -168,6 +178,151 @@ paths:
         '409': {description: LIVE mode required or customs status not ready}
         '502': {description: D365 connector error}
         '503': {description: D365 not configured}
+  /workflow/deduction-confirmation:
+    post:
+      summary: MOCK-only Dynamics confirmation of deduction
+      security: [{SimApiKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messageId, acid, transactionId]
+              properties:
+                messageId: {type: string, format: uuid}
+                acid: {type: string, pattern: '^[0-9]{19}
+    post:
+      summary: MOCK-only final D365 decision after internal procedures
+      security: [{SimApiKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [messageId, acid, holdReference, decisionReference, decision, completedAt]
+              properties:
+                messageId: {type: string, format: uuid}
+                acid: {type: string, pattern: '^[0-9]{19}$'}
+                holdReference: {type: string}
+                decisionReference: {type: string}
+                decision: {type: string, maxLength: 2000, description: Final decision without financial details}
+                completedAt: {type: string, format: date-time}
+      responses:
+        '200': {description: Accepted workflow receipt}
+        '400': {description: Unexpected fields}
+        '401': {description: Invalid API key}
+        '403': {description: MOCK required}
+        '409': {description: Invalid workflow transition or reference}
+        '422': {description: Invalid decision}
+components:
+  securitySchemes:
+    SimApiKey:
+      type: apiKey
+      in: header
+      name: X-Gateway-Api-Key
+      description: For SIMULATION writes/logs only. LIVE uses Entra bearer.
+    EntraBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ReleaseProcedure:
+      type: object
+      nullable: true
+      required: [holdReference, holdReason, heldAt]
+      properties:
+        holdReference: {type: string}
+        holdReason: {type: string}
+        heldAt: {type: string, format: date-time}
+        decisionReference: {type: string, nullable: true}
+        decision: {type: string, nullable: true}
+        completedAt: {type: string, format: date-time, nullable: true}
+        customsResumeReference: {type: string, nullable: true}
+        customsResumedAt: {type: string, format: date-time, nullable: true}
+    Invoice:
+      type: object
+      required: [number, value, currency]
+      properties:
+        number: {type: string}
+        value: {type: number, minimum: 0}
+        currency: {type: string, description: Raw invoice currency code}
+    Shipment:
+      type: object
+      required: [acid, importerName, commercialRegister, billNumber, status, containers, items]
+      properties:
+        acid: {type: string, pattern: '^[0-9]{19}$'}
+        importerName: {type: string}
+        commercialRegister: {type: string}
+        taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001', description: 'Importer TRN; empty for legacy missing data; preserve leading zeros'}
+        quotaCode: {type: string}
+        manifestNumber: {type: string}
+        billNumber: {type: string}
+        deliveryOrder: {type: string}
+        loadingCountry: {type: string}
+        loadingPort: {type: string}
+        dischargePort: {type: string}
+        shippingDate: {type: string}
+        dischargeDate: {type: string}
+        containers:
+          type: array
+          items:
+            type: object
+            properties:
+              number: {type: string}
+              description: {type: string}
+        invoices:
+          type: array
+          items: {$ref: '#/components/schemas/Invoice'}
+        date46: {type: string, format: date, nullable: true}
+        usdExchangeRateDate46: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true, description: EGP per USD on date46; independent of invoice currency and item rates}
+        invoiceNumber: {type: string, deprecated: true, description: Legacy first invoice only}
+        invoiceValue: {type: number, deprecated: true, description: Legacy first invoice only}
+        currency: {type: string, description: Raw source currency code, not guaranteed ISO}
+        declarationNumber: {type: string, description: Legacy lookup identifier}
+        declarationYear: {type: integer, nullable: true, minimum: 1000, maximum: 9999}
+        declarationPart2: {type: string, nullable: true, maxLength: 100}
+        declarationPart3: {type: string, nullable: true, maxLength: 100}
+        declarationPart4: {type: string, nullable: true, maxLength: 100}
+        declarationPart5: {type: string, nullable: true, maxLength: 100}
+        declarationPart6: {type: string, nullable: true, maxLength: 100}
+        preliminaryNumber: {type: string, nullable: true}
+        customsAcceptedValue: {type: number, readOnly: true, description: Sum of item finalValue in EGP}
+        deductionApprovalMessageId: {type: string, format: uuid, nullable: true, readOnly: true}
+        deductionApprovedAt: {type: string, format: date-time, nullable: true, readOnly: true}
+        declarationDate: {type: string}
+        area: {type: string}
+        declarant: {type: string}
+        commodity: {type: string}
+        workstation: {type: string}
+        customsFee: {type: number}
+        declaredValue: {type: number}
+        status: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION, DEDUCTED, CUSTOMS_RELEASE_HOLD, FREE_ZONE_PROCEDURES_COMPLETED]}
+        releaseProcedure: {$ref: '#/components/schemas/ReleaseProcedure'}
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              lineNumber: {type: integer}
+              description: {type: string}
+              hsCode: {type: string}
+              invoiceValue: {type: number}
+              currency: {type: string}
+              exchangeRate: {type: number}
+              finalValue: {type: number}
+              originCountry: {type: string}
+}
+                transactionId: {type: string}
+                quotaCode: {type: string, nullable: true}
+                deductedAmount: {type: number, nullable: true}
+                currency: {type: string, nullable: true}
+                approvedAt: {type: string, format: date-time, nullable: true, description: Dynamics approval timestamp; optional for legacy clients}
+      responses:
+        '200': {description: Accepted workflow receipt}
+        '409': {description: Invalid workflow transition or conflicting approval}
   /workflow/free-zone-completion:
     post:
       summary: MOCK-only final D365 decision after internal procedures
@@ -258,7 +413,17 @@ components:
         invoiceNumber: {type: string, deprecated: true, description: Legacy first invoice only}
         invoiceValue: {type: number, deprecated: true, description: Legacy first invoice only}
         currency: {type: string, description: Raw source currency code, not guaranteed ISO}
-        declarationNumber: {type: string}
+        declarationNumber: {type: string, description: Legacy lookup identifier}
+        declarationYear: {type: integer, nullable: true, minimum: 1000, maximum: 9999}
+        declarationPart2: {type: string, nullable: true, maxLength: 100}
+        declarationPart3: {type: string, nullable: true, maxLength: 100}
+        declarationPart4: {type: string, nullable: true, maxLength: 100}
+        declarationPart5: {type: string, nullable: true, maxLength: 100}
+        declarationPart6: {type: string, nullable: true, maxLength: 100}
+        preliminaryNumber: {type: string, nullable: true}
+        customsAcceptedValue: {type: number, readOnly: true, description: Sum of item finalValue in EGP}
+        deductionApprovalMessageId: {type: string, format: uuid, nullable: true, readOnly: true}
+        deductionApprovedAt: {type: string, format: date-time, nullable: true, readOnly: true}
         declarationDate: {type: string}
         area: {type: string}
         declarant: {type: string}
