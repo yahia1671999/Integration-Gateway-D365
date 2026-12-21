@@ -31,6 +31,46 @@ def msg(**fields):
 def now():
     return datetime.now(timezone.utc).isoformat()
 
+# Exercise the contract from the change request with three currencies under one ACI.
+cr_aci = "9900000002026121301"
+cr_shipment = {
+    "acid": cr_aci, "importerName": "Synthetic importer", "commercialRegister": "CR-UAT",
+    "billNumber": "BOL-UAT", "date46": "2026-12-13", "usdExchangeRateDate46": 49.75,
+    "invoices": [
+        {"number": "INV-001", "value": 15000, "currency": "USD"},
+        {"number": "INV-002", "value": 8500.25, "currency": "EUR"},
+        {"number": "INV-003", "value": 42000, "currency": "CNY"},
+    ],
+    "containers": [
+        {"number": "SIM-CONT-001", "description": "40 FT General Purpose"},
+        {"number": "SIM-CONT-002", "description": "20 FT General Purpose"},
+        {"number": "SIM-CONT-003", "description": "40 FT High Cube"},
+    ],
+    "items": [],
+}
+for invalid in (
+    dict(cr_shipment, usdExchangeRateDate46=0),
+    dict(cr_shipment, date46="2026-02-30"),
+    dict(cr_shipment, invoices=cr_shipment["invoices"] + [
+        {"number": " inv-001 ", "value": 1, "currency": "EGP"}
+    ]),
+    dict(cr_shipment, containers=cr_shipment["containers"] + [
+        {"number": " sim-cont-001 ", "description": "Duplicate"}
+    ]),
+):
+    call(MOCK, "/admin/import", {"shipments": [invalid]}, expected=422)
+
+call(MOCK, "/admin/import", {"shipments": [cr_shipment]})
+for _ in range(2):
+    mapped = call(GW, "/shipments/" + cr_aci)
+    assert mapped["containerCount"] == 3
+    for field in ("date46", "usdExchangeRateDate46", "invoices", "containers"):
+        assert mapped[field] == cr_shipment[field]
+assert sum(row["acid"] == cr_aci for row in call(GW, "/shipments")["shipments"]) == 1
+legacy = call(GW, "/shipments/2300641321991235002")
+assert len(legacy["invoices"]) == legacy["containerCount"] == 1
+print("PASS: Date 46 rate, three independent invoices and containers, invalid data rejection, repeated lookup")
+
 # Read the independent source, then simulate Dynamics sending payment approval.
 source = call(MOCK, "/shipments/" + ACI)
 assert source["taxRegistrationNumber"] == "010000001"
@@ -99,13 +139,18 @@ call(GW, "/workflow/deduction-approval", deduction, expected=409)
 shipment = call(MOCK, "/shipments/" + ACI)
 shipment["items"][0]["description"] = "Corrected synthetic item"
 call(MOCK, "/admin/import", {"shipments": [shipment]})
-cert2 = dict(cert, messageId=str(uuid.uuid4()), revision=2, correctionNote="Corrected item description")
+cert2 = dict(cert, messageId=str(uuid.uuid4()), revision=2, correctionNote="Corrected item description",
+             date46="2026-12-02", usdExchangeRateDate46=50.25)
 call(MOCK, "/admin/workflow/publish-certificate", cert2)
 read = call(GW, "/workflow/" + ACI + "/certificate")
 assert read["shipment"]["taxRegistrationNumber"] == "010000001"
 assert read["certificate"]["revision"] == 2
 assert read["shipment"]["invoices"] == shipment["invoices"]
-assert read["shipment"]["usdExchangeRateDate46"] == 49.75
+assert read["shipment"]["containers"] == shipment["containers"]
+assert read["shipment"]["date46"] == "2026-12-02"
+assert read["shipment"]["usdExchangeRateDate46"] == 50.25
+assert read["shipment"]["items"][0]["exchangeRate"] == original_rate
+assert call(GW, "/shipments/" + ACI)["usdExchangeRateDate46"] == 50.25
 assert read["shipment"]["items"][0]["description"] == "Corrected synthetic item"
 call(GW, "/workflow/deduction-approval", deduction, expected=409)
 deduction["revision"] = 2

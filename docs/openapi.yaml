@@ -71,6 +71,10 @@ paths:
                     items: {$ref: '#/components/schemas/Invoice'}
                   date46: {type: string, format: date, nullable: true}
                   usdExchangeRateDate46: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true}
+                  containerCount: {type: integer, minimum: 0, description: Number of entries in containers}
+                  containers:
+                    type: array
+                    items: {$ref: '#/components/schemas/Container'}
                   deductionEnabled: {type: boolean}
                   deductionCompleted: {type: boolean, description: In MOCK indicates accepted reported approval only}
                   taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001'}
@@ -219,6 +223,12 @@ components:
         completedAt: {type: string, format: date-time, nullable: true}
         customsResumeReference: {type: string, nullable: true}
         customsResumedAt: {type: string, format: date-time, nullable: true}
+    Container:
+      type: object
+      required: [number, description]
+      properties:
+        number: {type: string, description: Unique container number per ACI}
+        description: {type: string}
     Invoice:
       type: object
       required: [number, value, currency]

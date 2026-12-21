@@ -100,14 +100,17 @@ public static class MockValidation
         if (string.IsNullOrWhiteSpace(s.BillNumber)) errors.Add("billNumber is required");
         if (!Statuses.Contains(s.Status)) errors.Add("unsupported status");
         if (s.Invoices.Any(i => i is null || string.IsNullOrWhiteSpace(i.Number) || i.Value < 0 || string.IsNullOrWhiteSpace(i.Currency)) ||
-            s.Invoices.Select(i => i?.Number).Distinct(StringComparer.Ordinal).Count() != s.Invoices.Count)
+            s.Invoices.Select(i => i?.Number?.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Invoices.Count)
             errors.Add("invoices: number and currency required, value non-negative, unique number per ACI");
         if ((s.Date46 is not null || s.UsdExchangeRateDate46.HasValue) &&
             (!DateOnly.TryParseExact(s.Date46, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.None, out _) || s.UsdExchangeRateDate46 is not > 0))
             errors.Add("date46 and positive usdExchangeRateDate46 must be provided together");
         if (errors.Count == 0) s.NormalizeInvoices();
-        if (s.Containers is null || s.Items is null) errors.Add("containers/items must be arrays");
+        if (s.Containers is null || s.Containers.Any(c => c is null || string.IsNullOrWhiteSpace(c.Number) || c.Description is null) ||
+            s.Containers.Select(c => c.Number.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Containers.Count)
+            errors.Add("containers: array required, with a unique non-empty number and a description for each container");
+        if (s.Items is null) errors.Add("items must be an array");
         if (s.Items is not null && (
             s.Items.Any(x => x.LineNumber <= 0 || string.IsNullOrWhiteSpace(x.HsCode) || x.InvoiceValue < 0)
             || s.Items.Select(x => x.LineNumber).Distinct().Count() != s.Items.Count))

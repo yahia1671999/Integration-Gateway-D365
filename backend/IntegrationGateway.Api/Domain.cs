@@ -117,7 +117,7 @@ public static class ShipmentRules
             issues.Add("taxRegistrationNumber: expected 9 ASCII digits as text or empty for legacy records");
         if (string.IsNullOrWhiteSpace(s.BillNumber)) issues.Add("billNumber is required");
         if (s.Invoices.Any(i => i is null || string.IsNullOrWhiteSpace(i.Number) || i.Value < 0 || string.IsNullOrWhiteSpace(i.Currency)) ||
-            s.Invoices.Select(i => i?.Number).Distinct(StringComparer.Ordinal).Count() != s.Invoices.Count)
+            s.Invoices.Select(i => i?.Number?.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Invoices.Count)
             issues.Add("invoices: number and currency required, value non-negative, unique number per ACI");
         if ((s.Date46 is not null || s.UsdExchangeRateDate46.HasValue) &&
             (!DateOnly.TryParseExact(s.Date46, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
@@ -131,7 +131,9 @@ public static class ShipmentRules
         if (s.Status == "FREE_ZONE_PROCEDURES_COMPLETED" &&
             (string.IsNullOrWhiteSpace(s.ReleaseProcedure?.Decision) || s.ReleaseProcedure?.CompletedAt is null || string.IsNullOrWhiteSpace(s.ReleaseProcedure?.DecisionReference)))
             issues.Add("completed procedures require decision reference and completion timestamp");
-        if (s.Containers is null) issues.Add("containers cannot be null");
+        if (s.Containers is null || s.Containers.Any(c => c is null || string.IsNullOrWhiteSpace(c.Number) || c.Description is null) ||
+            s.Containers.Select(c => c.Number.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Containers.Count)
+            issues.Add("containers: array required, with a unique non-empty number and a description for each container");
         if (s.Items is null) issues.Add("items cannot be null");
         if ((s.Status is "READY_FOR_DEDUCTION" or "DEDUCTED") &&
             (string.IsNullOrWhiteSpace(s.DeclarationNumber) || s.Items is not { Count: > 0 }))
