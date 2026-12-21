@@ -66,6 +66,14 @@ call(MOCK, "/admin/status", dict(acid=ACI, status="READY_FOR_DEDUCTION"))
 assert call(GW, "/shipments/" + ACI).get("reason") is None
 # Add independent invoice and container rows on the same ACI before publication.
 shipment = call(MOCK, "/shipments/" + ACI)
+parts = {"declarationYear":2026,"declarationPart2":"614","declarationPart3":"01","declarationPart4":"318516","declarationPart5":"ب","declarationPart6":"ر"}
+call(MOCK, "/admin/declaration-parts", dict(acid=ACI, **dict(parts,declarationPart6="")), expected=422)
+call(MOCK, "/admin/declaration-parts", dict(acid=ACI, **parts))
+shipment = call(MOCK, "/shipments/" + ACI)
+assert all(shipment[k] == v for k,v in parts.items())
+assert shipment["customsAcceptedValue"] == sum(i["finalValue"] for i in shipment["items"])
+assert shipment["deductionApprovalMessageId"] is None
+call(MOCK,"/admin/import",{"shipments":[dict(shipment,deductionApprovalMessageId=str(uuid.uuid4()))]},expected=409)
 original_invoice = shipment["invoices"][0]
 original_rate = shipment["items"][0]["exchangeRate"]
 shipment["invoices"].append({"number":"SIM-SECOND-INVOICE","value":123.45,"currency":"EUR"})
@@ -74,6 +82,8 @@ call(MOCK, "/admin/import", {"shipments":[shipment]})
 mapped = call(GW, "/shipments/" + ACI)
 assert mapped["invoices"] == shipment["invoices"] and mapped["containers"] == shipment["containers"]
 assert mapped["containerCount"] == len(shipment["containers"])
+assert all(mapped[k] == v for k,v in parts.items())
+assert mapped["customsAcceptedValue"] == shipment["customsAcceptedValue"]
 preview = call(GW, "/integration/d365/preview", {"acid":ACI,"legalEntity":"EG01","operation":"SHIPMENT"})
 assert preview["request"]["shipment"]["invoices"] == shipment["invoices"]
 call(MOCK, "/admin/workflow/publish-certificate", dict(cert, usdExchangeRateDate46=0), expected=422)
@@ -82,6 +92,8 @@ read = call(GW, "/workflow/" + ACI + "/certificate")
 assert read["shipment"]["taxRegistrationNumber"] == "010000001"
 assert read["certificate"]["revision"] == 1 and read["shipment"]["acid"] == ACI and read["shipment"]["items"]
 assert read["certificate"]["usdExchangeRateDate46"] == 49.75
+assert read["shipment"]["preliminaryNumber"] == cert["preliminaryNumber"]
+assert all(read["shipment"][k] == v for k,v in parts.items())
 assert read["shipment"]["date46"] == "2026-12-01" and read["shipment"]["usdExchangeRateDate46"] == 49.75
 assert read["shipment"]["invoices"][0] == original_invoice
 assert read["shipment"]["invoices"][1]["currency"] == "EUR"
@@ -122,15 +134,22 @@ final = call(MOCK, "/workflow/" + ACI)
 assert final["stage"] == "DEDUCTION_APPROVED" and final["testOnly"] and final["deductionCompleted"]
 completed = call(GW, "/shipments/" + ACI)
 assert completed["declarationStatus"] == "DEDUCTED" and completed["deductionCompleted"] and not completed["deductionEnabled"]
+assert completed["deductionApprovalMessageId"] == deduction["messageId"]
+assert datetime.fromisoformat(completed["deductionApprovedAt"]) == datetime.fromisoformat(deduction["approvedAt"])
+assert completed["preliminaryNumber"] == cert["preliminaryNumber"]
+assert completed["customsAcceptedValue"] == sum(i["finalValue"] for i in completed["items"])
 assert call(MOCK, "/shipments/" + ACI)["status"] == "DEDUCTED"
 for base in (MOCK, GW):
     assert next(x for x in call(base, "/shipments")["shipments"] if x["acid"] == ACI)["status"] == "DEDUCTED"
     decl = call(base, "/declarations/" + completed["declarationNumber"])
     assert decl["status"] == "DEDUCTED" and not decl["deductionEnabled"] and decl["deductionCompleted"]
+    assert decl["deductionApprovalMessageId"] == deduction["messageId"]
+    assert all(decl[k] == v for k,v in parts.items())
 assert call(GW, "/workflow/" + ACI + "/certificate")["shipment"]["status"] == "READY_FOR_DEDUCTION"
 call(MOCK, "/admin/status", dict(acid=ACI, status="READY_FOR_DEDUCTION"), expected=409)
 call(MOCK, "/admin/import", {"shipments": [shipment]}, expected=409)
 call(GW, "/integration/d365/preview", {"acid": ACI, "legalEntity": "EG01", "operation": "DECLARATION_READY"}, expected=409)
+print("PASS: six declaration components, preliminary number, summed customs final values, approval ID and timestamp")
 print("PASS: DEDUCTED projection, API flags, immutable certificate, blocked rollback and duplicate deduction")
 assert len(final["messages"]) == 5
 assert call(GW, "/workflow/" + ACI)["deduction"]["transactionId"] == "SIM-TXN-001"
