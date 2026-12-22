@@ -23,6 +23,8 @@ public sealed class MockShipment
     public string ShippingDate { get; set; } = "";
     public string DischargeDate { get; set; } = "";
     public List<MockContainer> Containers { get; set; } = [];
+    public List<MockPackage> Packages { get; set; } = [];
+    public int PackageCount => Packages?.Count ?? 0;
     // Legacy scalar fields are retained for existing data and old consumers. The array is canonical.
     private List<MockInvoice>? invoices;
     public List<MockInvoice> Invoices
@@ -70,6 +72,11 @@ public sealed class MockShipment
     public List<MockDeclarationItem> Items { get; set; } = [];
 }
 public sealed record MockInvoice(string Number, decimal Value, string Currency);
+public sealed class MockPackage
+{
+    public string Number { get; set; } = "";
+    public string Description { get; set; } = "";
+}
 public sealed class MockContainer
 {
     public string Number { get; set; } = "";
@@ -134,6 +141,19 @@ public static class MockValidation
         if (s.Containers is null || s.Containers.Any(c => c is null || string.IsNullOrWhiteSpace(c.Number) || c.Description is null) ||
             s.Containers.Select(c => c.Number.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Containers.Count)
             errors.Add("containers: array required, with a unique non-empty number and a description for each container");
+        if (s.Packages is null || s.Packages.Any(c => c is null || string.IsNullOrWhiteSpace(c.Number) || string.IsNullOrWhiteSpace(c.Description)) ||
+            s.Packages.Select(c => c.Number.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Packages.Count)
+            errors.Add("packages: array required, with a unique non-empty number and description for each package");
+        if (s.ShipmentType == "NON_CONTAINERIZED")
+        {
+            if (s.Containers is not { Count: 0 } || s.Packages is not { Count: > 0 })
+                errors.Add("NON_CONTAINERIZED requires one or more packages and no containers");
+        }
+        else if (s.Packages is { Count: > 0 })
+            errors.Add("packages require shipmentType NON_CONTAINERIZED");
+        // Legacy missing type and other source type codes remain supported; never infer FCL from the container count.
+        if (s.ShipmentType == "FCL" && s.Containers is not { Count: > 0 })
+            errors.Add("FCL requires one or more containers");
         if (s.Items is null) errors.Add("items must be an array");
         if (s.Items is not null && (
             s.Items.Any(x => x.LineNumber <= 0 || string.IsNullOrWhiteSpace(x.HsCode) || x.InvoiceValue < 0)

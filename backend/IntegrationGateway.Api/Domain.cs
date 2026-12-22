@@ -36,6 +36,8 @@ public sealed class Shipment
     public string ShippingDate { get; set; } = "";
     public string DischargeDate { get; set; } = "";
     public List<ContainerInfo> Containers { get; set; } = [];
+    public List<PackageInfo> Packages { get; set; } = [];
+    public int PackageCount => Packages?.Count ?? 0;
     // Legacy scalar fields are retained for existing data and old consumers. The array is canonical.
     private List<InvoiceInfo>? invoices;
     public List<InvoiceInfo> Invoices
@@ -84,6 +86,11 @@ public sealed class Shipment
 }
 
 public sealed record InvoiceInfo(string Number, decimal Value, string Currency);
+public sealed class PackageInfo
+{
+    public string Number { get; set; } = "";
+    public string Description { get; set; } = "";
+}
 public sealed class ContainerInfo
 {
     public string Number { get; set; } = "";
@@ -157,6 +164,19 @@ public static class ShipmentRules
         if (s.Containers is null || s.Containers.Any(c => c is null || string.IsNullOrWhiteSpace(c.Number) || c.Description is null) ||
             s.Containers.Select(c => c.Number.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Containers.Count)
             issues.Add("containers: array required, with a unique non-empty number and a description for each container");
+        if (s.Packages is null || s.Packages.Any(c => c is null || string.IsNullOrWhiteSpace(c.Number) || string.IsNullOrWhiteSpace(c.Description)) ||
+            s.Packages.Select(c => c.Number.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Packages.Count)
+            issues.Add("packages: array required, with a unique non-empty number and description for each package");
+        if (s.ShipmentType == "NON_CONTAINERIZED")
+        {
+            if (s.Containers is not { Count: 0 } || s.Packages is not { Count: > 0 })
+                issues.Add("NON_CONTAINERIZED requires one or more packages and no containers");
+        }
+        else if (s.Packages is { Count: > 0 })
+            issues.Add("packages require shipmentType NON_CONTAINERIZED");
+        // Legacy missing type and other source type codes remain supported; never infer FCL from the container count.
+        if (s.ShipmentType == "FCL" && s.Containers is not { Count: > 0 })
+            issues.Add("FCL requires one or more containers");
         if (s.Items is null) issues.Add("items cannot be null");
         if ((s.Status is "READY_FOR_DEDUCTION" or "DEDUCTED") &&
             (string.IsNullOrWhiteSpace(s.DeclarationNumber) || s.Items is not { Count: > 0 }))
@@ -185,7 +205,7 @@ public static class ShipmentRules
         loadingCountry = s.LoadingCountry, loadingPort = s.LoadingPort,
         dischargePort = s.DischargePort, shippingDate = s.ShippingDate,
         dischargeDate = s.DischargeDate, containers = s.Containers,
-        containerCount = s.Containers.Count,
+        containerCount = s.Containers.Count, packages = s.Packages, packageCount = s.PackageCount,
         invoices = s.Invoices, date46 = s.Date46, usdExchangeRateDate46 = s.UsdExchangeRateDate46,
         area = s.Area, declarant = s.Declarant, customsFee = s.CustomsFee,
         declaredValue = s.DeclaredValue, declarationStatus = s.Status, reason = s.Reason, releaseProcedure = s.ReleaseProcedure,

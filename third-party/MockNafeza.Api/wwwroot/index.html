@@ -57,10 +57,12 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
  <p id="receivedResendReason" hidden aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
  <div class="row" style="margin-top:16px"><div><label for="taxRegistration">رقم التسجيل الضريبي (9 أرقام)</label><input id="taxRegistration" dir="ltr" inputmode="numeric" placeholder="010000001"/></div><button id="saveTaxRegistration" type="button">حفظ الرقم الضريبي للشحنة</button></div>
  <p class="muted">تعديل بيانات الاختبار في مصدر الشحنة فقط؛ لا يغير نسخة شهادة منشورة. أعد الاستعلام من Gateway.</p>
- <h3>الفواتير والحاويات لنفس ACI</h3>
+ <h3>الفواتير والحاويات والطرود لنفس ACI</h3>
  <p id="collectionSummary" aria-live="polite">—</p>
  <div class="row"><div><label for="newInvoiceNumber">رقم الفاتورة</label><input id="newInvoiceNumber"/></div><div><label for="newInvoiceValue">القيمة</label><input id="newInvoiceValue" type="number" min="0" step="any"/></div><div><label for="newInvoiceCurrency">عملة الفاتورة</label><input id="newInvoiceCurrency"/></div><button id="addInvoice" type="button">إضافة فاتورة</button></div>
- <div class="row"><div><label for="newContainerNumber">رقم الحاوية</label><input id="newContainerNumber"/></div><div><label for="newContainerDescription">وصف الحاوية</label><input id="newContainerDescription"/></div><button id="addContainer" type="button">إضافة حاوية</button></div>
+ <div class="row"><div><label for="shipmentTypeChoice">نوع الشحنة</label><select id="shipmentTypeChoice"><option value="FCL">شحنة كاملة (حاوية أو أكثر)</option><option value="NON_CONTAINERIZED">بضاعة غير مكنترة (طرد)</option></select></div><div><label for="newContainerNumber" id="cargoNumberLabel">رقم الحاوية</label><input id="newContainerNumber"/></div><div><label for="newContainerDescription" id="cargoDescriptionLabel">وصف الحاوية</label><input id="newContainerDescription"/></div><button id="addContainer" type="button">إضافة حاوية</button></div>
+ <div class="tablewrap"><table><thead><tr><th>نوع الشحنة</th><th>رقم الحاوية / الطرد</th><th>الوصف</th></tr></thead><tbody id="cargoRows"></tbody></table></div>
+ <p class="muted">لا يمكن خلط الحاويات والطرود لنفس الشحنة. لتغيير النوع في بيانات اختبار قائمة يلزم تصحيح قوائم الشحنة من استيراد JSON قبل الاعتماد.</p>
  <h3>بيانات الاستيراد</h3>
  <p id="importSummary" style="white-space:pre-wrap;overflow-wrap:anywhere">—</p>
  <label>رقم الإقرار الجمركي – ست خانات من اليمين إلى اليسار</label>
@@ -149,7 +151,14 @@ function showReadOnlyDetails(s){
  "القيمة المقبولة جمركيًا (جنيه): "+(s.customsAcceptedValue??"—"),
  "رقم رسالة اعتماد التخصيم: "+(s.deductionApprovalMessageId||"—"),
  "تاريخ ووقت اعتماد التخصيم: "+(s.deductionApprovedAt||"—")].join("\n"):"—";
- el("collectionSummary").textContent=s?(s.invoices||[]).length+" فاتورة / "+(s.containers||[]).length+" حاوية":"—";
+ el("collectionSummary").textContent=s?(s.invoices||[]).length+" فاتورة / "+(s.containers||[]).length+" حاوية / "+(s.packages||[]).length+" طرد":"—";
+ const cargoRows=el("cargoRows");cargoRows.replaceChildren();
+ if(s)for(const [kind,rows] of [["containers",s.containers||[]],["packages",s.packages||[]]])for(const c of rows){
+  const tr=document.createElement("tr");
+  for(const value of [kind==="packages"?"بضاعة غير مكنترة (طرد)":s.shipmentType==="FCL"?"شحنة كاملة (FCL)":s.shipmentType==="CONTAINERIZED"?"بضاعة مكنترة":s.shipmentType||"حاوية (نوع غير محدد)",c.number,c.description]){
+   const td=document.createElement("td");td.textContent=value;tr.appendChild(td);
+  }cargoRows.appendChild(tr);
+ }
  const procedure=s?.releaseProcedure;
  el("releaseSummary").textContent=procedure?[
  "سبب الإيقاف: "+procedure.holdReason,
@@ -172,6 +181,9 @@ function show(s){
  el("declarationYear").value=s.declarationYear??"";el("declarationPart2").value=s.declarationPart2??"";el("declarationPart3").value=s.declarationPart3??"";el("declarationPart4").value=s.declarationPart4??"";el("declarationPart5").value=s.declarationPart5??"";el("declarationPart6").value=s.declarationPart6??"";
  el("preliminaryNo").value=s.preliminaryNumber||"";
  el("saveDeclarationParts").disabled=locked;
+ el("shipmentTypeChoice").value=s.shipmentType==="NON_CONTAINERIZED"?"NON_CONTAINERIZED":"FCL";
+ el("shipmentTypeChoice").disabled=locked;
+ el("addContainer").disabled=locked;updateCargoLabels();
  el("date46").value=s.date46||"";el("usdExchangeRateDate46").value=s.usdExchangeRateDate46??"";
  const p=s.releaseProcedure;
  el("holdRef").value=p?.holdReference||"";el("holdReason").value=p?.holdReason||"";el("resumeRef").value=p?.customsResumeReference||"";
@@ -256,6 +268,13 @@ el("saveTaxRegistration").addEventListener("click",async()=>{
   message("تم حفظ رقم التسجيل الضريبي في مصدر الشحنة التجريبي؛ أعد الاستعلام من Gateway",true);
  }catch(e){}
 });
+function updateCargoLabels(){
+ const parcel=el("shipmentTypeChoice").value==="NON_CONTAINERIZED";
+ el("cargoNumberLabel").textContent=parcel?"رقم الطرد":"رقم الحاوية";
+ el("cargoDescriptionLabel").textContent=parcel?"وصف الطرد":"وصف الحاوية";
+ el("addContainer").textContent=parcel?"إضافة طرد":"إضافة حاوية";
+}
+el("shipmentTypeChoice").addEventListener("change",updateCargoLabels);
 async function addCollection(kind){
  const acid=el("aci").value.trim();
  if(!/^[0-9]{19}$/.test(acid)){message("حدد ACI صالحًا",false);return}
@@ -263,6 +282,13 @@ async function addCollection(kind){
  button.disabled=true;
  try{
   const shipment=await call("/shipments/"+encodeURIComponent(acid));
+  const type=el("shipmentTypeChoice").value;
+  if(kind!=="invoices"){
+   if(type==="NON_CONTAINERIZED"&&(shipment.containers||[]).length||type==="FCL"&&(shipment.packages||[]).length)
+    throw Error("لا يمكن خلط الحاويات والطرود لنفس الشحنة");
+   kind=type==="NON_CONTAINERIZED"?"packages":"containers";
+   shipment.shipmentType=type;
+  }
   const rows=shipment[kind]||[];
   if(kind==="invoices"){
    const number=el("newInvoiceNumber").value.trim(),currency=el("newInvoiceCurrency").value.trim(),raw=el("newInvoiceValue").value,value=Number(raw);
@@ -270,7 +296,7 @@ async function addCollection(kind){
    rows.push({number,value,currency});
   }else{
    const number=el("newContainerNumber").value.trim(),description=el("newContainerDescription").value.trim();
-   if(!number||rows.some(x=>x.number===number))throw Error("أدخل رقم حاوية غير مكرر");
+   if(!number||(kind==="packages"&&!description)||rows.some(x=>x.number.trim().toUpperCase()===number.toUpperCase()))throw Error("أدخل رقمًا غير مكرر ووصفًا للطرد");
    rows.push({number,description});
   }
   shipment[kind]=rows;

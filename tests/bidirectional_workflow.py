@@ -71,6 +71,29 @@ legacy = call(GW, "/shipments/2300641321991235002")
 assert len(legacy["invoices"]) == legacy["containerCount"] == 1
 print("PASS: Date 46 rate, three independent invoices and containers, invalid data rejection, repeated lookup")
 
+# Shipment type: real containers and non-containerized packages are mutually exclusive.
+parcel_aci = "9900000002026122219"
+parcel = dict(cr_shipment, acid=parcel_aci, shipmentType="NON_CONTAINERIZED", containers=[],
+              packages=[{"number":"SIM-PKG-001","description":"Wooden parcel"}])
+for invalid in (dict(parcel, packages=[]),
+                dict(parcel, containers=cr_shipment["containers"]),
+                dict(parcel, shipmentType="FCL"),
+                dict(parcel, packages=parcel["packages"] + [{"number":" sim-pkg-001 ","description":"Duplicate"}]),
+                dict(parcel, packages=[{"number":"SIM-PKG-002","description":""}])):
+    call(MOCK, "/admin/import", {"shipments":[invalid]}, expected=422)
+call(MOCK, "/admin/import", {"shipments":[parcel]})
+mapped = call(GW, "/shipments/" + parcel_aci)
+assert mapped["shipmentType"] == "NON_CONTAINERIZED" and mapped["containerCount"] == 0 and mapped["packageCount"] == 1
+assert mapped["packages"] == parcel["packages"] and mapped["containers"] == []
+preview = call(GW, "/integration/d365/preview", {"acid":parcel_aci,"legalEntity":"EG01","operation":"SHIPMENT"})
+assert preview["request"]["shipment"]["packages"] == parcel["packages"]
+full = dict(cr_shipment, shipmentType="FCL")
+call(MOCK, "/admin/import", {"shipments":[dict(full,containers=[])]}, expected=422)
+call(MOCK, "/admin/import", {"shipments":[full]})
+mapped = call(GW, "/shipments/" + cr_aci)
+assert mapped["shipmentType"] == "FCL" and mapped["containerCount"] == 3 and mapped["packageCount"] == 0
+print("PASS: FCL and non-containerized package types, separate counts, invalid mixing rejected, Dynamics preview")
+
 # Read the independent source, then simulate Dynamics sending payment approval.
 source = call(MOCK, "/shipments/" + ACI)
 assert source["taxRegistrationNumber"] == "010000001"
