@@ -18,7 +18,20 @@ public final class LocalNafezaShipmentService
             throw error('ACI must be exactly 19 ASCII digits.');
         }
 
-        Newtonsoft.Json.Linq.JObject shipment = Newtonsoft.Json.Linq.JObject::Parse(_shipmentJson);
+        Newtonsoft.Json.Linq.JObject shipment;
+        using (System.IO.StringReader input = new System.IO.StringReader(_shipmentJson))
+        {
+            using (Newtonsoft.Json.JsonTextReader reader = new Newtonsoft.Json.JsonTextReader(input))
+            {
+                reader.set_DateParseHandling(Newtonsoft.Json.DateParseHandling::None);
+                reader.set_FloatParseHandling(Newtonsoft.Json.FloatParseHandling::Decimal);
+                shipment = Newtonsoft.Json.Linq.JObject::Load(reader);
+                if (reader.Read())
+                {
+                    throw error('Expected one shipment JSON object.');
+                }
+            }
+        }
         Newtonsoft.Json.Linq.JToken acid = shipment.SelectToken('acid');
         if (!acid || acid.get_Type() != Newtonsoft.Json.Linq.JTokenType::String || acid.ToString() != _acid)
         {
@@ -41,7 +54,89 @@ public final class LocalNafezaShipmentService
             }
         }
 
+        LocalNafezaShipmentService::validateCustomsFields(shipment);
         return _acid;
+    }
+]]></Source>
+      </Method>
+      <Method>
+        <Name>validateCustomsFields</Name>
+        <Source><![CDATA[
+    private static void validateCustomsFields(Newtonsoft.Json.Linq.JObject _shipment)
+    {
+        Newtonsoft.Json.Linq.JToken preliminary = _shipment.SelectToken('preliminaryNumber');
+        if (preliminary && preliminary.get_Type() != Newtonsoft.Json.Linq.JTokenType::Null &&
+            (preliminary.get_Type() != Newtonsoft.Json.Linq.JTokenType::String || strLen(preliminary.ToString()) > 200))
+        {
+            throw error('preliminaryNumber must be text up to 200 characters.');
+        }
+
+        Newtonsoft.Json.Linq.JToken year = _shipment.SelectToken('declarationYear');
+        boolean hasYear = year && year.get_Type() != Newtonsoft.Json.Linq.JTokenType::Null;
+        int suppliedParts = hasYear ? 1 : 0;
+        if (hasYear && (year.get_Type() != Newtonsoft.Json.Linq.JTokenType::Integer ||
+            strLen(year.ToString()) != 4 || strKeep(year.ToString(), '0123456789') != year.ToString() ||
+            str2Int(year.ToString()) < 1000))
+        {
+            throw error('declarationYear must be a four-digit integer.');
+        }
+
+        for (int position = 2; position <= 6; position++)
+        {
+            Newtonsoft.Json.Linq.JToken part = _shipment.SelectToken(strFmt('declarationPart%1', position));
+            if (part && part.get_Type() != Newtonsoft.Json.Linq.JTokenType::Null)
+            {
+                suppliedParts++;
+                if (part.get_Type() != Newtonsoft.Json.Linq.JTokenType::String ||
+                    !strLRTrim(part.ToString()) || strLen(part.ToString()) > 100)
+                {
+                    throw error(strFmt('declarationPart%1 must be nonblank text up to 100 characters.', position));
+                }
+            }
+        }
+
+        if (suppliedParts != 0 && suppliedParts != 6)
+        {
+            throw error('All six declaration components are required together.');
+        }
+
+        Newtonsoft.Json.Linq.JToken accepted = _shipment.SelectToken('customsAcceptedValue');
+        if (accepted)
+        {
+            Newtonsoft.Json.Linq.JArray items = _shipment.SelectToken('items') as Newtonsoft.Json.Linq.JArray;
+            if (!items)
+            {
+                throw error('items must be an array to verify customsAcceptedValue.');
+            }
+
+            System.Decimal total = System.Convert::ToDecimal(0);
+            for (int lineIndex = 0; lineIndex < items.get_Count(); lineIndex++)
+            {
+                Newtonsoft.Json.Linq.JToken declarationLine = items.get_Item(lineIndex);
+                total = System.Decimal::Add(total, LocalNafezaShipmentService::getAmount(declarationLine.SelectToken('finalValue'), 'finalValue'));
+            }
+
+            if (System.Decimal::Compare(LocalNafezaShipmentService::getAmount(accepted, 'customsAcceptedValue'), total) != 0)
+            {
+                throw error('customsAcceptedValue must equal the sum of item finalValue in EGP.');
+            }
+        }
+    }
+]]></Source>
+      </Method>
+      <Method>
+        <Name>getAmount</Name>
+        <Source><![CDATA[
+    private static System.Decimal getAmount(Newtonsoft.Json.Linq.JToken _token, str _field)
+    {
+        if (!_token || (_token.get_Type() != Newtonsoft.Json.Linq.JTokenType::Integer &&
+                        _token.get_Type() != Newtonsoft.Json.Linq.JTokenType::Float))
+        {
+            throw error(strFmt('%1 must be a JSON number.', _field));
+        }
+
+        Newtonsoft.Json.Linq.JValue amount = _token as Newtonsoft.Json.Linq.JValue;
+        return System.Convert::ToDecimal(amount.get_Value());
     }
 ]]></Source>
       </Method>

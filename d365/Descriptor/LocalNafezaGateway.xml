@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxModelInfo xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+  <Description>Local NAFEZA gateway</Description>
+  <DisplayName>Local NAFEZA Gateway</DisplayName>
+  <Id>572000</Id>
+  <Layer>8</Layer>
+  <ModelModule>LocalNafezaGateway</ModelModule>
+  <ModuleReferences xmlns:d2p1="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+    <d2p1:string>ApplicationPlatform</d2p1:string>
+    <d2p1:string>ApplicationFoundation</d2p1:string>
+  </ModuleReferences>
+  <Name>LocalNafezaGateway</Name>
+  <Publisher>Local</Publisher>
+  <VersionMajor>1</VersionMajor>
+</AxModelInfo>

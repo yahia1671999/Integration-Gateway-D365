@@ -30,7 +30,10 @@ public final class IntegrationGatewayMockClient
     public static str lookupShipment(str _gatewayOrigin, str _acid)
     {
         IntegrationGatewayMockClient::validateAci(_acid);
-        return IntegrationGatewayMockClient::getJson(_gatewayOrigin, '/api/v1/shipments/' + _acid, '');
+        str shipmentJson = IntegrationGatewayMockClient::getJson(_gatewayOrigin, '/api/v1/shipments/' + _acid, '');
+        LocalNafezaShipmentService validator = new LocalNafezaShipmentService();
+        validator.validateShipment(_acid, shipmentJson);
+        return shipmentJson;
     }
 ]]></Source>
       </Method>

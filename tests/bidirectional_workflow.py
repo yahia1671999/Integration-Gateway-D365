@@ -33,9 +33,13 @@ def now():
 
 # Exercise the contract from the change request with three currencies under one ACI.
 cr_aci = "9900000002026121301"
+parts = {"declarationYear": 2026, "declarationPart2": "614", "declarationPart3": "01",
+         "declarationPart4": "318516", "declarationPart5": "ب", "declarationPart6": "ر"}
+preliminary = "ش" * 200
 cr_shipment = {
     "acid": cr_aci, "importerName": "Synthetic importer", "commercialRegister": "CR-UAT",
     "billNumber": "BOL-UAT", "date46": "2026-12-13", "usdExchangeRateDate46": 49.75,
+    **parts, "preliminaryNumber": preliminary, "customsAcceptedValue": 999,
     "invoices": [
         {"number": "INV-001", "value": 15000, "currency": "USD"},
         {"number": "INV-002", "value": 8500.25, "currency": "EUR"},
@@ -46,9 +50,15 @@ cr_shipment = {
         {"number": "SIM-CONT-002", "description": "20 FT General Purpose"},
         {"number": "SIM-CONT-003", "description": "40 FT High Cube"},
     ],
-    "items": [],
+    "items": [
+        {"lineNumber": 1, "hsCode": "610910", "finalValue": 0.1},
+        {"lineNumber": 2, "hsCode": "610910", "finalValue": 0.2},
+    ],
 }
 for invalid in (
+    dict(cr_shipment, preliminaryNumber=preliminary + "ش"),
+    dict(cr_shipment, declarationYear=None),
+    dict(cr_shipment, declarationPart3=None),
     dict(cr_shipment, usdExchangeRateDate46=0),
     dict(cr_shipment, date46="2026-02-30"),
     dict(cr_shipment, invoices=cr_shipment["invoices"] + [
@@ -70,6 +80,14 @@ assert sum(row["acid"] == cr_aci for row in call(GW, "/shipments")["shipments"])
 legacy = call(GW, "/shipments/2300641321991235002")
 assert len(legacy["invoices"]) == legacy["containerCount"] == 1
 print("PASS: Date 46 rate, three independent invoices and containers, invalid data rejection, repeated lookup")
+preview = call(GW, "/integration/d365/preview",
+               {"acid": cr_aci, "legalEntity": "EG01", "operation": "SHIPMENT"})["request"]["shipment"]
+assert legacy["declarationYear"] is None and legacy["preliminaryNumber"] is None
+for shipment in (call(MOCK, "/shipments/" + cr_aci), mapped, preview):
+    assert all(shipment[key] == value for key, value in parts.items())
+    assert shipment["preliminaryNumber"] == preliminary
+    assert shipment["customsAcceptedValue"] == 0.3
+print("PASS: Six customs declaration components, preliminary limit, read-only decimal total across source and Dynamics payload")
 
 # Read the independent source, then simulate Dynamics sending payment approval.
 source = call(MOCK, "/shipments/" + ACI)
@@ -106,7 +124,6 @@ call(MOCK, "/admin/status", dict(acid=ACI, status="READY_FOR_DEDUCTION"))
 assert call(GW, "/shipments/" + ACI).get("reason") is None
 # Add independent invoice and container rows on the same ACI before publication.
 shipment = call(MOCK, "/shipments/" + ACI)
-parts = {"declarationYear":2026,"declarationPart2":"614","declarationPart3":"01","declarationPart4":"318516","declarationPart5":"ب","declarationPart6":"ر"}
 call(MOCK, "/admin/declaration-parts", dict(acid=ACI, **dict(parts,declarationPart6="")), expected=422)
 call(MOCK, "/admin/declaration-parts", dict(acid=ACI, **parts))
 shipment = call(MOCK, "/shipments/" + ACI)
