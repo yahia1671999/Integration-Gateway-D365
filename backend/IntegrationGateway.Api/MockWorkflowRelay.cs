@@ -51,7 +51,7 @@ public sealed class MockWorkflowRelay(HttpClient http, IConfiguration config)
 }
 public static class MockWorkflowRoutes
 {
-    private static bool ValidAci(string? acid)=>acid!=null&&Regex.IsMatch(acid,@"\A[0-9]{19}\z");
+    private static bool ValidAci(string? acid)=>acid!=null&&Regex.IsMatch(acid,@"\A[0-9]{1,19}\z");
     public static void MapMockWorkflow(this RouteGroupBuilder api,string mode)
     {
         api.MapGet("/workflow/import-quotas",(MockWorkflowRelay relay,IShipmentStore db,

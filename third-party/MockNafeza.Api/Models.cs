@@ -23,8 +23,7 @@ public sealed class MockShipment
     public string ShippingDate { get; set; } = "";
     public string DischargeDate { get; set; } = "";
     public List<MockContainer> Containers { get; set; } = [];
-    public List<MockPackage> Packages { get; set; } = [];
-    public int PackageCount => Packages?.Count ?? 0;
+    public int ContainerCount => ShipmentType == "NON_CONTAINERIZED" ? 0 : (Containers?.Count ?? 0);
     // Legacy scalar fields are retained for existing data and old consumers. The array is canonical.
     private List<MockInvoice>? invoices;
     public List<MockInvoice> Invoices
@@ -72,11 +71,6 @@ public sealed class MockShipment
     public List<MockDeclarationItem> Items { get; set; } = [];
 }
 public sealed record MockInvoice(string Number, decimal Value, string Currency);
-public sealed class MockPackage
-{
-    public string Number { get; set; } = "";
-    public string Description { get; set; } = "";
-}
 public sealed class MockContainer
 {
     public string Number { get; set; } = "";
@@ -101,7 +95,7 @@ public sealed record MockImportRequest(List<MockShipment> Shipments);
 public static class MockValidation
 {
     private static readonly System.Text.RegularExpressions.Regex Acipattern =
-        new(@"\A[0-9]{19}\z", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"\A[0-9]{1,19}\z", System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly HashSet<string> Statuses =
         ["NOT_READY", "UNDER_REVIEW", "SHIPMENT_RECEIVED", "READY_FOR_DEDUCTION"];
 
@@ -111,7 +105,7 @@ public static class MockValidation
     {
         var errors = new List<string>();
         if (s is null) { errors.Add("shipment is required"); return errors; }
-        if (!IsAci(s.Acid)) errors.Add("acid must be 19 ASCII digits");
+        if (!IsAci(s.Acid)) errors.Add("acid must be 1 to 19 ASCII digits (ACI or parcel number)");
         if (string.IsNullOrWhiteSpace(s.ImporterName)) errors.Add("importerName is required");
         if (string.IsNullOrWhiteSpace(s.CommercialRegister)) errors.Add("commercialRegister is required");
         if (s.TaxRegistrationNumber is null || (s.TaxRegistrationNumber.Length != 0 &&
@@ -141,16 +135,10 @@ public static class MockValidation
         if (s.Containers is null || s.Containers.Any(c => c is null || string.IsNullOrWhiteSpace(c.Number) || c.Description is null) ||
             s.Containers.Select(c => c.Number.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Containers.Count)
             errors.Add("containers: array required, with a unique non-empty number and a description for each container");
-        if (s.Packages is null || s.Packages.Any(c => c is null || string.IsNullOrWhiteSpace(c.Number) || string.IsNullOrWhiteSpace(c.Description)) ||
-            s.Packages.Select(c => c.Number.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Packages.Count)
-            errors.Add("packages: array required, with a unique non-empty number and description for each package");
-        if (s.ShipmentType == "NON_CONTAINERIZED")
-        {
-            if (s.Containers is not { Count: 0 } || s.Packages is not { Count: > 0 })
-                errors.Add("NON_CONTAINERIZED requires one or more packages and no containers");
-        }
-        else if (s.Packages is { Count: > 0 })
-            errors.Add("packages require shipmentType NON_CONTAINERIZED");
+        if (s.ShipmentType == "NON_CONTAINERIZED" &&
+            (s.Containers is not { Count: 1 } || s.Containers[0] is null ||
+             s.Containers[0].Number != s.Acid || string.IsNullOrWhiteSpace(s.Containers[0].Description)))
+            errors.Add("NON_CONTAINERIZED requires one cargo row in containers with number equal to acid and a description");
         // Legacy missing type and other source type codes remain supported; never infer FCL from the container count.
         if (s.ShipmentType == "FCL" && s.Containers is not { Count: > 0 })
             errors.Add("FCL requires one or more containers");

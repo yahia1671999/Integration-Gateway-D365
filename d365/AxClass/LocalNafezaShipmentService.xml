@@ -13,9 +13,9 @@ public final class LocalNafezaShipmentService
         <Source><![CDATA[
     public str validateShipment(str _acid, str _shipmentJson)
     {
-        if (strLen(_acid) != 19 || strKeep(_acid, '0123456789') != _acid)
+        if ((strLen(_acid) < 1 || strLen(_acid) > 19) || strKeep(_acid, '0123456789') != _acid)
         {
-            throw error('ACI must be exactly 19 ASCII digits.');
+            throw error('ACI must be 1 to 19 ASCII digits (ACI or parcel number).');
         }
 
         Newtonsoft.Json.Linq.JObject shipment = Newtonsoft.Json.Linq.JObject::Parse(_shipmentJson);

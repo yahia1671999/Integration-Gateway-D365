@@ -7,7 +7,7 @@ Version 2.0 | 2026-11-30 | API base: `http://127.0.0.1:5080/api/v1` (local)
 |---|---|---|---|
 | GET | /health | Public liveness/config flags | 200 |
 | GET | /shipments | SIMULATION, secured JWT in LIVE | 200 |
-| GET | /shipments/{acid} | 19-digit ACID; LIVE calls NAFEZA | 200 / 400 / 404 / 502 |
+| GET | /shipments/{acid} | ACI/parcel number (1–19 digits); LIVE calls NAFEZA | 200 / 400 / 404 / 502 |
 | GET | /declarations/{id} | Stored declaration and lines | 200 / 404 |
 | POST | /simulator/import | SIMULATION + API key | 200 / 400 / 401 / 403 / 409 / 422 / 503 |
 | POST | /simulator/status | SIMULATION + API key | 200 / 400 / 401 / 403 / 404 / 422 / 503 |
@@ -22,8 +22,8 @@ The health response does NOT indicate a successful live ping.
 
 GET shipment example: `GET /api/v1/shipments/4158478851991234001`; response is a canonical flattened shipment with `acid`, `importerName`, `commercialRegister`, `taxRegistrationNumber`, `manifestNumber`, `billNumber`, `loadingCountry`, `loadingPort`, `dischargePort`, `shippingDate`, `dischargeDate`, `containers`, `invoices`, `declarationStatus`, `items` and `deductionEnabled`. Values are fictional and sourced from `backend/IntegrationGateway.Api/Seed/demo-shipments.json`.
 
-19-digit validation:
-- `GET /shipments/124` => HTTP 400 `INVALID_ACID_FORMAT`.
+Identifier validation:
+- `GET /shipments/AB124` => HTTP 400 `INVALID_ACID_FORMAT`.
 - `GET /shipments/1234567890123456789` => HTTP 404 `ACID_NOT_FOUND` in demo if absent.
 - ACI is a TEXT string end-to-end. Never convert to a floating-point number or Excel numeric cell.
 
@@ -84,9 +84,10 @@ All POSTs are key-protected and return receipts. Invalid transitions/references 
 - `declarationYear` (integer, four digits) and `declarationPart2` through `declarationPart6` (strings): six cells ordered right to left, no invented business meanings. All six or none, preserving leading zeros and letters. Existing declarationNumber is retained as a stable legacy lookup key; only when blank it is composed from the six values separated by / (internal fallback, not an official customs format). Older records are not heuristically split.
 - Source editor: POST /api/v1/admin/declaration-parts on Mock NAFEZA with acid and the six fields; blocked while held or after deduction. Lookup, list, declaration response, certificate snapshot, preview and Excel Declarations export expose new fields; Excel imports source components and preliminary number only, not approval metadata or the computed sum. No real NAFEZA mapping or live posting changes.
 
-## Shipment cargo type — incremental change
+## Shipment cargo type and parcel identifier — revised contract
 
-- Reuse existing `shipmentType`: new source choices `FCL` (full container shipment; at least one container, no packages) and `NON_CONTAINERIZED` (at least one parcel, no containers). Existing empty or other legacy source types are retained; container count alone does not imply FCL.
-- `containers[]` retains its existing number and description schema; `packages[]` is a separate array of objects with string number and description, unique number per ACI (case-insensitive, trimmed). Package rows do not increment containerCount. `packageCount` is read-only computed, not entered manually.
-- Example partial payload: {"shipmentType":"NON_CONTAINERIZED","containers":[],"packages":[{"number":"SIM-PKG-001","description":"Wooden parcel"}]}.
-- Both data paths are returned to Dynamics; existing invoice, customs and deduction calculations are unchanged. In the UI both types appear in the same cargo table with type, reference number and description. Excel supports a separate Packages sheet and shipmentType in Shipments. Reject mixed cargo arrays; no implicit conversion of historic container rows into packages. These are internal mock contract codes; production NAFEZA mapping remains to be confirmed.
+- Existing `acid` string holds ACI or parcel number, 1–19 ASCII digits, preserving leading zeros and varchar(19) storage. No exact 19-digit requirement. Internal project contract; official NAFEZA mapping not confirmed.
+- `shipmentType`: `FCL` requires at least one container; `NON_CONTAINERIZED` requires one row in `containers` with number equal to acid and nonblank description. Other legacy codes remain supported. No separate packages array or sheet.
+- `containerCount` is zero for NON_CONTAINERIZED, otherwise the number of container rows. Invoice array and legacy first-invoice scalars are independent of shipment type. Rationing/deduction remains in Dynamics.
+- Example: {"acid":"654321","shipmentType":"NON_CONTAINERIZED","containers":[{"number":"654321","description":"Used truck spare parts"}],"invoices":[{"number":"SIM-INV-001","value":1500,"currency":"EUR"}]}.
+- Previous draft JSON with packages must be converted before import.

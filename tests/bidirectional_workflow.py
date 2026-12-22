@@ -71,28 +71,32 @@ legacy = call(GW, "/shipments/2300641321991235002")
 assert len(legacy["invoices"]) == legacy["containerCount"] == 1
 print("PASS: Date 46 rate, three independent invoices and containers, invalid data rejection, repeated lookup")
 
-# Shipment type: real containers and non-containerized packages are mutually exclusive.
-parcel_aci = "9900000002026122219"
-parcel = dict(cr_shipment, acid=parcel_aci, shipmentType="NON_CONTAINERIZED", containers=[],
-              packages=[{"number":"SIM-PKG-001","description":"Wooden parcel"}])
-for invalid in (dict(parcel, packages=[]),
+# Parcel number occupies acid; description remains in the shared containers array.
+parcel_aci = "654321"
+parcel = dict(cr_shipment, acid=parcel_aci, shipmentType="NON_CONTAINERIZED",
+              containers=[{"number":parcel_aci,"description":"Used truck spare parts / test parcel"}],
+              invoices=[{"number":"SIM-PARCEL-INV","value":1500,"currency":"EUR"}])
+for invalid in (dict(parcel, acid=""), dict(parcel, acid="AB1234"),
+                dict(parcel, acid="12345678901234567890"), dict(parcel, containers=[]),
                 dict(parcel, containers=cr_shipment["containers"]),
-                dict(parcel, shipmentType="FCL"),
-                dict(parcel, packages=parcel["packages"] + [{"number":" sim-pkg-001 ","description":"Duplicate"}]),
-                dict(parcel, packages=[{"number":"SIM-PKG-002","description":""}])):
+                dict(parcel, containers=[{"number":parcel_aci,"description":""}])):
     call(MOCK, "/admin/import", {"shipments":[invalid]}, expected=422)
 call(MOCK, "/admin/import", {"shipments":[parcel]})
 mapped = call(GW, "/shipments/" + parcel_aci)
-assert mapped["shipmentType"] == "NON_CONTAINERIZED" and mapped["containerCount"] == 0 and mapped["packageCount"] == 1
-assert mapped["packages"] == parcel["packages"] and mapped["containers"] == []
+assert mapped["shipmentType"] == "NON_CONTAINERIZED" and mapped["containerCount"] == 0
+assert mapped["containers"] == parcel["containers"] and mapped["invoices"] == parcel["invoices"]
+assert "packages" not in mapped and "packageCount" not in mapped
 preview = call(GW, "/integration/d365/preview", {"acid":parcel_aci,"legalEntity":"EG01","operation":"SHIPMENT"})
-assert preview["request"]["shipment"]["packages"] == parcel["packages"]
+assert preview["request"]["shipment"]["containers"] == parcel["containers"]
+assert preview["request"]["shipment"]["invoices"] == parcel["invoices"]
+assert call(GW, "/integration/connection-test?acid=" + parcel_aci)["mockLookupVerified"]
+assert call(GW, "/workflow/" + parcel_aci)["acid"] == parcel_aci
 full = dict(cr_shipment, shipmentType="FCL")
 call(MOCK, "/admin/import", {"shipments":[dict(full,containers=[])]}, expected=422)
 call(MOCK, "/admin/import", {"shipments":[full]})
 mapped = call(GW, "/shipments/" + cr_aci)
-assert mapped["shipmentType"] == "FCL" and mapped["containerCount"] == 3 and mapped["packageCount"] == 0
-print("PASS: FCL and non-containerized package types, separate counts, invalid mixing rejected, Dynamics preview")
+assert mapped["shipmentType"] == "FCL" and mapped["containerCount"] == 3
+print("PASS: six-digit parcel, shared cargo row, invoice, zero container count, lookup, workflow and Dynamics preview")
 
 # Read the independent source, then simulate Dynamics sending payment approval.
 source = call(MOCK, "/shipments/" + ACI)

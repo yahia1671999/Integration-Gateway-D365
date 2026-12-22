@@ -55,9 +55,9 @@ public final class IntegrationGatewayMockClient
         <Source><![CDATA[
     private static void validateAci(str _acid)
     {
-        if (strLen(_acid) != 19 || strKeep(_acid, '0123456789') != _acid)
+        if ((strLen(_acid) < 1 || strLen(_acid) > 19) || strKeep(_acid, '0123456789') != _acid)
         {
-            throw error('ACI must be a string of exactly 19 ASCII digits.');
+            throw error('ACI must be a string of 1 to 19 ASCII digits (ACI or parcel number).');
         }
     }
 ]]></Source>
