@@ -52,15 +52,17 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 </section>
 <section class="panel">
  <h2>بيانات الشحنة وتعديل الحالة</h2>
- <div class="row"><div><label>رقم ACI</label><input id="aci" dir="ltr" placeholder="19 digits" maxlength="19"/></div><button id="lookup" type="button">استعلام</button><div><label for="status">الحالة الجديدة</label><select id="status"><option value="NOT_READY">غير جاهز</option><option value="SHIPMENT_RECEIVED">إعادة إرسال الشهادة الجمركية</option><option value="UNDER_REVIEW">تحت المراجعة</option><option value="READY_FOR_DEDUCTION">جاهز للتخصيم</option><option value="CUSTOMS_RELEASE_HOLD" disabled>إيقاف مؤقت من الإفراج الجمركي</option><option value="FREE_ZONE_PROCEDURES_COMPLETED" disabled>تم اتخاذ إجراءات المنطقة الحرة</option><option value="DEDUCTED" disabled>تم التخصيم (بعد الاعتماد)</option></select></div><button id="save" type="button">حفظ حالة الإقرار</button></div>
+ <div class="row"><div><label>رقم ACI / رقم الطرد</label><input id="aci" dir="ltr" placeholder="ACI or parcel number" maxlength="19"/></div><button id="lookup" type="button">استعلام</button><div><label for="status">الحالة الجديدة</label><select id="status"><option value="NOT_READY">غير جاهز</option><option value="SHIPMENT_RECEIVED">إعادة إرسال الشهادة الجمركية</option><option value="UNDER_REVIEW">تحت المراجعة</option><option value="READY_FOR_DEDUCTION">جاهز للتخصيم</option><option value="CUSTOMS_RELEASE_HOLD" disabled>إيقاف مؤقت من الإفراج الجمركي</option><option value="FREE_ZONE_PROCEDURES_COMPLETED" disabled>تم اتخاذ إجراءات المنطقة الحرة</option><option value="DEDUCTED" disabled>تم التخصيم (بعد الاعتماد)</option></select></div><button id="save" type="button">حفظ حالة الإقرار</button></div>
  <div id="resendReasonField" hidden style="margin-top:12px"><label for="resendReason">سبب إعادة الإرسال</label><input id="resendReason" maxlength="2000"/></div>
  <p id="receivedResendReason" hidden aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
  <div class="row" style="margin-top:16px"><div><label for="taxRegistration">رقم التسجيل الضريبي (9 أرقام)</label><input id="taxRegistration" dir="ltr" inputmode="numeric" placeholder="010000001"/></div><button id="saveTaxRegistration" type="button">حفظ الرقم الضريبي للشحنة</button></div>
  <p class="muted">تعديل بيانات الاختبار في مصدر الشحنة فقط؛ لا يغير نسخة شهادة منشورة. أعد الاستعلام من Gateway.</p>
- <h3>الفواتير والحاويات لنفس ACI</h3>
+ <h3>الفواتير وبيانات الحاوية أو البضاعة غير المكنترة</h3>
  <p id="collectionSummary" aria-live="polite">—</p>
  <div class="row"><div><label for="newInvoiceNumber">رقم الفاتورة</label><input id="newInvoiceNumber"/></div><div><label for="newInvoiceValue">القيمة</label><input id="newInvoiceValue" type="number" min="0" step="any"/></div><div><label for="newInvoiceCurrency">عملة الفاتورة</label><input id="newInvoiceCurrency"/></div><button id="addInvoice" type="button">إضافة فاتورة</button></div>
- <div class="row"><div><label for="newContainerNumber">رقم الحاوية</label><input id="newContainerNumber"/></div><div><label for="newContainerDescription">وصف الحاوية</label><input id="newContainerDescription"/></div><button id="addContainer" type="button">إضافة حاوية</button></div>
+ <div class="row"><div><label for="shipmentTypeChoice">نوع الشحنة</label><select id="shipmentTypeChoice"><option value="FCL">شحنة كاملة (حاوية أو أكثر)</option><option value="NON_CONTAINERIZED">بضاعة غير مكنترة (طرد)</option></select></div><div><label for="newContainerNumber" id="cargoNumberLabel">رقم الحاوية</label><input id="newContainerNumber"/></div><div><label for="newContainerDescription" id="cargoDescriptionLabel">وصف الحاوية</label><input id="newContainerDescription"/></div><button id="addContainer" type="button">إضافة حاوية</button></div>
+ <div class="tablewrap"><table><thead><tr><th>نوع الشحنة</th><th>رقم الحاوية / الطرد</th><th>الوصف</th></tr></thead><tbody id="cargoRows"></tbody></table></div>
+ <p class="muted">رقم الطرد هو رقم ACI نفسه. يُسجل وصفه في نفس سطر بيانات الحاوية، وعدد الحاويات الفعلي صفر.</p>
  <h3>بيانات الاستيراد</h3>
  <p id="importSummary" style="white-space:pre-wrap;overflow-wrap:anywhere">—</p>
  <label>رقم الإقرار الجمركي – ست خانات من اليمين إلى اليسار</label>
@@ -102,7 +104,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 </section>
 <section class="panel">
  <h2>استيراد شحنات JSON إلى مصدر البيانات الخارجي</h2>
- <p class="muted">الصيغة: <code>{"shipments":[{"acid":"19 digits",...}]}</code>، بحد أقصى 100 شحنة. الإدخال محصور على بيانات اختبار خيالية.</p>
+ <p class="muted">الصيغة: <code>{"shipments":[{"acid":"ACI or parcel number",...}]}</code>، بحد أقصى 100 شحنة. الإدخال محصور على بيانات اختبار خيالية.</p>
  <textarea id="jsonInput" placeholder='{"shipments":[{"acid":"...","importerName":"...","commercialRegister":"...","taxRegistrationNumber":"010000001","billNumber":"...","status":"NOT_READY","containers":[],"items":[]}]}'></textarea>
  <div class="toolbar"><button id="import" type="button">استيراد JSON</button><button class="outline" id="download" type="button">تصدير الشحنات JSON</button><button class="warn" id="reset" type="button">استعادة البيانات التجريبية الأصلية</button></div>
 </section>
@@ -149,7 +151,14 @@ function showReadOnlyDetails(s){
  "القيمة المقبولة جمركيًا (جنيه): "+(s.customsAcceptedValue??"—"),
  "رقم رسالة اعتماد التخصيم: "+(s.deductionApprovalMessageId||"—"),
  "تاريخ ووقت اعتماد التخصيم: "+(s.deductionApprovedAt||"—")].join("\n"):"—";
- el("collectionSummary").textContent=s?(s.invoices||[]).length+" فاتورة / "+(s.containers||[]).length+" حاوية":"—";
+ el("collectionSummary").textContent=s?(s.invoices||[]).length+" فاتورة / "+(s.containerCount??(s.shipmentType==="NON_CONTAINERIZED"?0:(s.containers||[]).length))+" حاوية":"—";
+ const cargoRows=el("cargoRows");cargoRows.replaceChildren();
+ if(s)for(const c of s.containers||[]){
+  const tr=document.createElement("tr");
+  for(const value of [s.shipmentType==="NON_CONTAINERIZED"?"بضاعة غير مكنترة":s.shipmentType==="FCL"?"حاوية كاملة":s.shipmentType==="CONTAINERIZED"?"بضاعة مكنترة":s.shipmentType||"حاوية (نوع غير محدد)",c.number,c.description]){
+   const td=document.createElement("td");td.textContent=value;tr.appendChild(td);
+  }cargoRows.appendChild(tr);
+ }
  const procedure=s?.releaseProcedure;
  el("releaseSummary").textContent=procedure?[
  "سبب الإيقاف: "+procedure.holdReason,
@@ -172,6 +181,10 @@ function show(s){
  el("declarationYear").value=s.declarationYear??"";el("declarationPart2").value=s.declarationPart2??"";el("declarationPart3").value=s.declarationPart3??"";el("declarationPart4").value=s.declarationPart4??"";el("declarationPart5").value=s.declarationPart5??"";el("declarationPart6").value=s.declarationPart6??"";
  el("preliminaryNo").value=s.preliminaryNumber||"";
  el("saveDeclarationParts").disabled=locked;
+ el("shipmentTypeChoice").value=s.shipmentType==="NON_CONTAINERIZED"?"NON_CONTAINERIZED":"FCL";
+ el("shipmentTypeChoice").disabled=locked;
+ el("addContainer").disabled=locked;updateCargoLabels();
+ el("newContainerDescription").value=s.shipmentType==="NON_CONTAINERIZED"?(s.containers?.[0]?.description||""):"";
  el("date46").value=s.date46||"";el("usdExchangeRateDate46").value=s.usdExchangeRateDate46??"";
  const p=s.releaseProcedure;
  el("holdRef").value=p?.holdReference||"";el("holdReason").value=p?.holdReason||"";el("resumeRef").value=p?.customsResumeReference||"";
@@ -233,7 +246,7 @@ el("save").addEventListener("click",async()=>{
 });
 async function submitRelease(action,payload){
  const acid=el("aci").value.trim();
- if(!/^[0-9]{19}$/.test(acid)){message("حدد ACI صالحًا",false);return}
+ if(!/^[0-9]{1,19}$/.test(acid)){message("حدد ACI صالحًا",false);return}
  try{await call("/admin/workflow/"+action,"POST",{messageId:crypto.randomUUID(),acid,...payload});await load();show(await call("/shipments/"+encodeURIComponent(acid)));message("تم تسجيل الإجراء الرقابي التجريبي",true)}catch(e){}
 }
 el("releaseHold").addEventListener("click",()=>submitRelease("release-hold",{holdReference:el("holdRef").value.trim(),holdReason:el("holdReason").value.trim(),heldAt:new Date().toISOString()}));
@@ -243,7 +256,7 @@ el("saveDeclarationParts").addEventListener("click",async()=>{
  const acid=el("aci").value.trim();
  const declarationYear=el("declarationYear").value.trim();
  const parts={declarationPart2:el("declarationPart2").value.trim(),declarationPart3:el("declarationPart3").value.trim(),declarationPart4:el("declarationPart4").value.trim(),declarationPart5:el("declarationPart5").value.trim(),declarationPart6:el("declarationPart6").value.trim()};
- if(!/^[0-9]{19}$/.test(acid)||!/^\d{4}$/.test(declarationYear)||Object.values(parts).some(x=>!x)){message("استكمل الخانات الست ورقم ACI",false);return}
+ if(!/^[0-9]{1,19}$/.test(acid)||!/^\d{4}$/.test(declarationYear)||Object.values(parts).some(x=>!x)){message("استكمل الخانات الست ورقم ACI",false);return}
  try{await call("/admin/declaration-parts","POST",{acid,declarationYear:Number(declarationYear),...parts});await load();if(el("aci").value.trim()===acid)show(await call("/shipments/"+encodeURIComponent(acid)));message("تم حفظ خانات الإقرار",true)}catch(e){}
 });
 el("saveTaxRegistration").addEventListener("click",async()=>{
@@ -256,22 +269,38 @@ el("saveTaxRegistration").addEventListener("click",async()=>{
   message("تم حفظ رقم التسجيل الضريبي في مصدر الشحنة التجريبي؛ أعد الاستعلام من Gateway",true);
  }catch(e){}
 });
+function updateCargoLabels(){
+ const parcel=el("shipmentTypeChoice").value==="NON_CONTAINERIZED";
+ el("cargoNumberLabel").textContent=parcel?"رقم الطرد":"رقم الحاوية";
+ el("cargoDescriptionLabel").textContent=parcel?"وصف الطرد":"وصف الحاوية";
+ el("addContainer").textContent=parcel?"حفظ وصف الطرد":"إضافة حاوية";
+ el("newContainerNumber").readOnly=parcel;
+ if(parcel)el("newContainerNumber").value=el("aci").value.trim();
+}
+el("shipmentTypeChoice").addEventListener("change",updateCargoLabels);
 async function addCollection(kind){
  const acid=el("aci").value.trim();
- if(!/^[0-9]{19}$/.test(acid)){message("حدد ACI صالحًا",false);return}
+ if(!/^[0-9]{1,19}$/.test(acid)){message("حدد ACI صالحًا",false);return}
  const button=el(kind==="invoices"?"addInvoice":"addContainer");
  button.disabled=true;
  try{
   const shipment=await call("/shipments/"+encodeURIComponent(acid));
+  const type=el("shipmentTypeChoice").value;
+  if(kind!=="invoices"){
+   if(type==="NON_CONTAINERIZED"&&(shipment.containers||[]).length&&shipment.shipmentType!=="NON_CONTAINERIZED"||type==="FCL"&&shipment.shipmentType==="NON_CONTAINERIZED")
+    throw Error("لتغيير نوع الشحنة القائمة صحح بياناتها باستيراد JSON");
+   shipment.shipmentType=type;
+  }
   const rows=shipment[kind]||[];
   if(kind==="invoices"){
    const number=el("newInvoiceNumber").value.trim(),currency=el("newInvoiceCurrency").value.trim(),raw=el("newInvoiceValue").value,value=Number(raw);
    if(!number||!currency||!raw||!Number.isFinite(value)||value<0||rows.some(x=>x.number===number))throw Error("أدخل فاتورة صالحة برقم غير مكرر");
    rows.push({number,value,currency});
   }else{
-   const number=el("newContainerNumber").value.trim(),description=el("newContainerDescription").value.trim();
-   if(!number||rows.some(x=>x.number===number))throw Error("أدخل رقم حاوية غير مكرر");
-   rows.push({number,description});
+   const number=type==="NON_CONTAINERIZED"?acid:el("newContainerNumber").value.trim(),description=el("newContainerDescription").value.trim();
+   if(!number||!description)throw Error("أدخل الرقم والوصف");
+   if(type==="NON_CONTAINERIZED"){ rows.splice(0,rows.length,{number,description}); }
+   else { if(rows.some(x=>x.number.trim().toUpperCase()===number.toUpperCase()))throw Error("رقم الحاوية مكرر"); rows.push({number,description}); }
   }
   shipment[kind]=rows;
   await call("/admin/import","POST",{shipments:[shipment]});await load();
@@ -293,7 +322,7 @@ el("download").addEventListener("click",()=>{
 });
 async function readWorkflow(){
  const aci=el("aci").value.trim();
- if(!/^[0-9]{19}$/.test(aci)){message("حدد ACI من 19 رقمًا",false);return}
+ if(!/^[0-9]{1,19}$/.test(aci)){message("حدد رقم ACI أو الطرد من 1 إلى 19 رقمًا",false);return}
  try{const w=await call("/workflow/"+encodeURIComponent(aci));el("workflowView").textContent=JSON.stringify(w,null,2);
   if(w.certificate){el("certificateNo").value=w.certificate.certificateNumber;el("preliminaryNo").value=w.certificate.preliminaryNumber||"";el("revision").value=w.certificate.revision+(w.discrepancy?1:0);el("date46").value=w.certificate.date46||"";el("usdExchangeRateDate46").value=w.certificate.usdExchangeRateDate46??"";}
   message("تم عرض دورة الإقرار والاستلام",true)

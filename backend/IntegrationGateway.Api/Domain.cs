@@ -36,6 +36,7 @@ public sealed class Shipment
     public string ShippingDate { get; set; } = "";
     public string DischargeDate { get; set; } = "";
     public List<ContainerInfo> Containers { get; set; } = [];
+    public int ContainerCount => ShipmentType == "NON_CONTAINERIZED" ? 0 : (Containers?.Count ?? 0);
     // Legacy scalar fields are retained for existing data and old consumers. The array is canonical.
     private List<InvoiceInfo>? invoices;
     public List<InvoiceInfo> Invoices
@@ -112,7 +113,7 @@ public sealed record AuditEntry(
 
 public static class ShipmentRules
 {
-    private static readonly Regex AciPattern = new(@"\A[0-9]{19}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex AciPattern = new(@"\A[0-9]{1,19}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly HashSet<string> AllowedStatuses =
         ["SHIPMENT_RECEIVED", "UNDER_REVIEW", "NOT_READY", "READY_FOR_DEDUCTION", "DEDUCTED", "CUSTOMS_RELEASE_HOLD", "FREE_ZONE_PROCEDURES_COMPLETED"];
 
@@ -121,7 +122,7 @@ public static class ShipmentRules
     {
         var issues = new List<string>();
         if (s is null) { issues.Add("Shipment is required"); return issues; }
-        if (!IsValidAci(s.Acid)) issues.Add("acid: expected exactly 19 digits as text");
+        if (!IsValidAci(s.Acid)) issues.Add("acid: expected 1 to 19 ASCII digits as text (ACI or parcel number)");
         if (string.IsNullOrWhiteSpace(s.ImporterName)) issues.Add("importerName is required");
         if (string.IsNullOrWhiteSpace(s.CommercialRegister)) issues.Add("commercialRegister is required");
         if (s.TaxRegistrationNumber is null || (s.TaxRegistrationNumber.Length != 0 &&
@@ -157,6 +158,13 @@ public static class ShipmentRules
         if (s.Containers is null || s.Containers.Any(c => c is null || string.IsNullOrWhiteSpace(c.Number) || c.Description is null) ||
             s.Containers.Select(c => c.Number.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Containers.Count)
             issues.Add("containers: array required, with a unique non-empty number and a description for each container");
+        if (s.ShipmentType == "NON_CONTAINERIZED" &&
+            (s.Containers is not { Count: 1 } || s.Containers[0] is null ||
+             s.Containers[0].Number != s.Acid || string.IsNullOrWhiteSpace(s.Containers[0].Description)))
+            issues.Add("NON_CONTAINERIZED requires one cargo row in containers with number equal to acid and a description");
+        // Legacy missing type and other source type codes remain supported; never infer FCL from the container count.
+        if (s.ShipmentType == "FCL" && s.Containers is not { Count: > 0 })
+            issues.Add("FCL requires one or more containers");
         if (s.Items is null) issues.Add("items cannot be null");
         if ((s.Status is "READY_FOR_DEDUCTION" or "DEDUCTED") &&
             (string.IsNullOrWhiteSpace(s.DeclarationNumber) || s.Items is not { Count: > 0 }))
@@ -185,7 +193,7 @@ public static class ShipmentRules
         loadingCountry = s.LoadingCountry, loadingPort = s.LoadingPort,
         dischargePort = s.DischargePort, shippingDate = s.ShippingDate,
         dischargeDate = s.DischargeDate, containers = s.Containers,
-        containerCount = s.Containers.Count,
+        containerCount = s.ContainerCount,
         invoices = s.Invoices, date46 = s.Date46, usdExchangeRateDate46 = s.UsdExchangeRateDate46,
         area = s.Area, declarant = s.Declarant, customsFee = s.CustomsFee,
         declaredValue = s.DeclaredValue, declarationStatus = s.Status, reason = s.Reason, releaseProcedure = s.ReleaseProcedure,

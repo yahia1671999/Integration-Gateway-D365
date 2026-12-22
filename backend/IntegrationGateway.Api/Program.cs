@@ -175,7 +175,7 @@ endpoints.MapGet("/shipments/{acid}", async Task<IResult> (
     string acid, IShipmentStore db, NafezaConnector nafeza, HttpContext http, CancellationToken ct) =>
 {
     if (!ShipmentRules.IsValidAci(acid))
-        return Results.BadRequest(new { success = false, error = "INVALID_ACID_FORMAT", message = "ACI must be exactly 19 digits" });
+        return Results.BadRequest(new { success = false, error = "INVALID_ACID_FORMAT", message = "ACI or parcel number must be 1 to 19 ASCII digits" });
     try
     {
         Shipment? shipment;
@@ -220,7 +220,7 @@ endpoints.MapGet("/declarations/{id}", async Task<IResult> (string id, IShipment
         ? Results.NotFound(new { success = false, error = "DECLARATION_NOT_FOUND" })
         : Results.Ok(new { success = true, item.Acid, item.DeclarationNumber, item.DeclarationYear, item.DeclarationPart2, item.DeclarationPart3, item.DeclarationPart4, item.DeclarationPart5, item.DeclarationPart6, item.PreliminaryNumber, item.CustomsAcceptedValue, item.DeductionApprovalMessageId, item.DeductionApprovedAt, item.Status,
             item.ImporterName, item.CommercialRegister, item.TaxRegistrationNumber,
-            item.Area, item.Declarant, item.Containers, item.Invoices, item.Date46, item.UsdExchangeRateDate46, item.Items, item.Reason, item.ReleaseProcedure,
+            item.Area, item.Declarant, item.ShipmentType, item.Containers, item.ContainerCount, item.Invoices, item.Date46, item.UsdExchangeRateDate46, item.Items, item.Reason, item.ReleaseProcedure,
             deductionEnabled = item.Status == "READY_FOR_DEDUCTION", deductionCompleted = item.Status == "DEDUCTED" });
 });
 

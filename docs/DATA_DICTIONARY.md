@@ -25,7 +25,7 @@
 
 | JSON field | C# type | Arabic description / الوصف | Example (synthetic) | Current validation / required |
 |---|---|---|---|---|
-| `acid` | `string` | رقم ACI للاستعلام | `"4158478851991234001"` | **Required**, exactly 19 decimal digits in the current .NET `^\\d{19}$` regex. Note: `\\d` matches Unicode decimal digits as well; ASCII-only validation is not yet enforced |
+| `acid` | `string` | رقم ACI للاستعلام | `"4158478851991234001"` | **Required**, 1–19 ASCII digits in current .NET contract |
 | `importerName` | `string` | اسم المستورد | `"شركة بورسعيد للتجارة العامة (بيانات اختبار)"` | **Required**, non-blank |
 | `commercialRegister` | `string` | رقم السجل التجاري | `"SIM-CR-096041"` | **Required**, non-blank; no number/length pattern imposed |
 | `taxRegistrationNumber` | `string` | رقم التسجيل الضريبي للمتعامل (TRN) | `"010000001"` (synthetic) | 9 ASCII digits if supplied; empty for legacy missing data; retain leading zeros; not the tax file or national ID |
@@ -94,7 +94,7 @@
 | `DEDUCTED` | تم التخصيم | Read-only terminal status derived in MOCK from accepted, persisted D365 deduction approval; `deductionEnabled=false`, `deductionCompleted=true` |
 
 - `DEDUCTED` is **not** accepted by the gateway's simulator status API. **Only Dynamics** may execute business-authorized deductions.
-- `shipment.acid` must satisfy the 19-digit simulation pattern. For Excel, preserve as **TEXT**.
+- `shipment.acid` must satisfy the 1–19 ASCII digit pattern. For Excel, preserve as **TEXT**.
 - `invoiceValue` and item `invoiceValue` must be ≥ 0.
 - Import batch size must be **1–100 shipments**; repeating an ACI within the same batch returns 409. Existing ACI in persistent storage is **upserted**, not rejected.
 - Date chronology, origin/port lookup, duplicate bill across shipments, invoice/header-to-line totals, FX-to-final-value arithmetic, item quantity, quota limit, national ID, and commercial-register validation are **not implemented**. They must not be assumed.
@@ -114,14 +114,14 @@ Requires `X-Gateway-Api-Key` in SIMULATION. Client XLSX upload is normalized to 
 
 | JSON field | C# type | Meaning | Rule |
 |---|---|---|---|
-| `acid` | `string` | معرف الشحنة | 19 decimal digits under current .NET regex (`\d`, Unicode-capable) |
+| `acid` | `string` | معرف الشحنة | 1–19 ASCII digits |
 | `status` | `string` | الحالة الجديدة | One of the four values in §5 |
 
 ### `D365SyncRequest` → `POST /api/v1/integration/d365/sync`
 
 | JSON field | C# type | Meaning | Rule |
 |---|---|---|---|
-| `acid` | `string` | رقم ACI | 19 decimal digits under current .NET regex (`\d`, Unicode-capable) |
+| `acid` | `string` | رقم ACI | 1–19 ASCII digits |
 | `legalEntity` | `string` | كود الشركة/الكيان القانوني في D365 | Outbound connector validates **1–8 ASCII letters or numbers** |
 | `operation` | `string` | نوع المزامنة | `SHIPMENT` or `DECLARATION_READY` |
 
@@ -271,3 +271,11 @@ This section supersedes earlier single-invoice descriptions. Shipment and MockSh
 - `deductionApprovalMessageId` (UUID, nullable): accepted Dynamics messageId, NOT the mock receiptId. `deductionApprovedAt` (DateTimeOffset, nullable): source approvedAt including time and offset, not receivedAt. The confirmation route accepts approvedAt optionally for backward compatibility; older records without it show no date. Metadata is projected from accepted workflow state; imports cannot create approvals. Reversal clears the projected confirmation. Published certificate snapshots are not overwritten by deduction metadata.
 - `declarationYear` (integer, four digits) and `declarationPart2` through `declarationPart6` (strings): six cells ordered right to left, no invented business meanings. All six or none, preserving leading zeros and letters. Existing declarationNumber is retained as a stable legacy lookup key; only when blank it is composed from the six values separated by / (internal fallback, not an official customs format). Older records are not heuristically split.
 - Source editor: POST /api/v1/admin/declaration-parts on Mock NAFEZA with acid and the six fields; blocked while held or after deduction. Lookup, list, declaration response, certificate snapshot, preview and Excel Declarations export expose new fields; Excel imports source components and preliminary number only, not approval metadata or the computed sum. No real NAFEZA mapping or live posting changes.
+
+## Shipment cargo type and parcel identifier — revised contract
+
+- Existing `acid` string holds ACI or parcel number, 1–19 ASCII digits, preserving leading zeros and varchar(19) storage. No exact 19-digit requirement. Internal project contract; official NAFEZA mapping not confirmed.
+- `shipmentType`: `FCL` requires at least one container; `NON_CONTAINERIZED` requires one row in `containers` with number equal to acid and nonblank description. Other legacy codes remain supported. No separate packages array or sheet.
+- `containerCount` is zero for NON_CONTAINERIZED, otherwise the number of container rows. Invoice array and legacy first-invoice scalars are independent of shipment type. Rationing/deduction remains in Dynamics.
+- Example: {"acid":"654321","shipmentType":"NON_CONTAINERIZED","containers":[{"number":"654321","description":"Used truck spare parts"}],"invoices":[{"number":"SIM-INV-001","value":1500,"currency":"EUR"}]}.
+- Previous draft JSON with packages must be converted before import.
