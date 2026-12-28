@@ -57,10 +57,12 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
  <p id="receivedResendReason" hidden aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
  <div class="row" style="margin-top:16px"><div><label for="taxRegistration">رقم التسجيل الضريبي (9 أرقام)</label><input id="taxRegistration" dir="ltr" inputmode="numeric" placeholder="010000001"/></div><button id="saveTaxRegistration" type="button">حفظ الرقم الضريبي للشحنة</button></div>
  <p class="muted">تعديل بيانات الاختبار في مصدر الشحنة فقط؛ لا يغير نسخة شهادة منشورة. أعد الاستعلام من Gateway.</p>
- <h3>الفواتير والحاويات لنفس ACI</h3>
+ <h3>البوالص والفواتير والحاويات لنفس ACI</h3>
  <p id="collectionSummary" aria-live="polite">—</p>
- <div class="row"><div><label for="newInvoiceNumber">رقم الفاتورة</label><input id="newInvoiceNumber"/></div><div><label for="newInvoiceValue">القيمة</label><input id="newInvoiceValue" type="number" min="0" step="any"/></div><div><label for="newInvoiceCurrency">عملة الفاتورة</label><input id="newInvoiceCurrency"/></div><button id="addInvoice" type="button">إضافة فاتورة</button></div>
- <div class="row"><div><label for="newContainerNumber">رقم الحاوية</label><input id="newContainerNumber"/></div><div><label for="newContainerDescription">وصف الحاوية</label><input id="newContainerDescription"/></div><button id="addContainer" type="button">إضافة حاوية</button></div>
+ <div class="row"><div><label for="newBillNumber">رقم البوليصة</label><input id="newBillNumber"/></div><div><label for="newBillManifest">رقم المانيفستو</label><input id="newBillManifest"/></div><button id="addBill" type="button">إضافة بوليصة</button></div>
+ <div class="tablewrap"><table><thead><tr><th>رقم البوليصة</th><th>رقم المانيفستو</th></tr></thead><tbody id="billRows"></tbody></table></div>
+ <div class="row"><div><label for="newInvoiceNumber">رقم الفاتورة</label><input id="newInvoiceNumber"/></div><div><label for="newInvoiceValue">القيمة</label><input id="newInvoiceValue" type="number" min="0" step="any"/></div><div><label for="newInvoiceCurrency">عملة الفاتورة</label><input id="newInvoiceCurrency"/></div><div><label for="invoiceBill">البوليصة المرتبطة</label><select id="invoiceBill"><option value="">غير محددة</option></select></div><button id="addInvoice" type="button">إضافة فاتورة</button></div>
+ <div class="row"><div><label for="newContainerNumber">رقم الحاوية</label><input id="newContainerNumber"/></div><div><label for="newContainerDescription">وصف الحاوية</label><input id="newContainerDescription"/></div><div><label for="containerBill">البوليصة المرتبطة</label><select id="containerBill"><option value="">غير محددة</option></select></div><button id="addContainer" type="button">إضافة حاوية</button></div>
  <h3>بيانات الاستيراد</h3>
  <p id="importSummary" style="white-space:pre-wrap;overflow-wrap:anywhere">—</p>
  <label>رقم الإقرار الجمركي – ست خانات من اليمين إلى اليسار</label>
@@ -149,7 +151,11 @@ function showReadOnlyDetails(s){
  "القيمة المقبولة جمركيًا (جنيه): "+(s.customsAcceptedValue??"—"),
  "رقم رسالة اعتماد التخصيم: "+(s.deductionApprovalMessageId||"—"),
  "تاريخ ووقت اعتماد التخصيم: "+(s.deductionApprovedAt||"—")].join("\n"):"—";
- el("collectionSummary").textContent=s?(s.invoices||[]).length+" فاتورة / "+(s.containers||[]).length+" حاوية":"—";
+ const bills=s?(s.bills||(s.billNumber?[{number:s.billNumber,manifestNumber:s.manifestNumber}]:[])):[];
+ el("collectionSummary").textContent=s?bills.length+" بوليصة / "+(s.invoices||[]).length+" فاتورة / "+(s.containers||[]).length+" حاوية":"—";
+ el("billRows").replaceChildren();
+ for(const b of bills){const row=document.createElement("tr");for(const v of [b.number,b.manifestNumber||"—"]){const td=document.createElement("td");td.textContent=v;row.appendChild(td)}el("billRows").appendChild(row)}
+ for(const id of ["invoiceBill","containerBill"]){const select=el(id),previous=select.value;select.replaceChildren(new Option("غير محددة",""),...bills.map(b=>new Option(b.number,b.number)));if(bills.some(b=>b.number===previous))select.value=previous;}
  const procedure=s?.releaseProcedure;
  el("releaseSummary").textContent=procedure?[
  "سبب الإيقاف: "+procedure.holdReason,
@@ -164,7 +170,7 @@ function show(s){
  viewedAci=s.acid;
  el("aci").value=s.acid;el("status").value=s.status;
  const locked=["DEDUCTED","CUSTOMS_RELEASE_HOLD","FREE_ZONE_PROCEDURES_COMPLETED"].includes(s.status);
- el("status").disabled=locked;el("save").disabled=locked;
+ el("status").disabled=locked;el("save").disabled=locked;el("addBill").disabled=locked;el("addInvoice").disabled=locked;el("addContainer").disabled=locked;
  el("resendReason").value="";
  updateResendField();
  showReadOnlyDetails(s);
@@ -259,19 +265,23 @@ el("saveTaxRegistration").addEventListener("click",async()=>{
 async function addCollection(kind){
  const acid=el("aci").value.trim();
  if(!/^[0-9]{19}$/.test(acid)){message("حدد ACI صالحًا",false);return}
- const button=el(kind==="invoices"?"addInvoice":"addContainer");
+ const button=el(kind==="bills"?"addBill":kind==="invoices"?"addInvoice":"addContainer");
  button.disabled=true;
  try{
   const shipment=await call("/shipments/"+encodeURIComponent(acid));
   const rows=shipment[kind]||[];
-  if(kind==="invoices"){
+  if(kind==="bills"){
+   const number=el("newBillNumber").value.trim(),manifestNumber=el("newBillManifest").value.trim();
+   if(!number||rows.some(x=>x.number.trim().toUpperCase()===number.toUpperCase()))throw Error("أدخل رقم بوليصة غير مكرر");
+   rows.push({number,manifestNumber:manifestNumber||null});
+  }else if(kind==="invoices"){
    const number=el("newInvoiceNumber").value.trim(),currency=el("newInvoiceCurrency").value.trim(),raw=el("newInvoiceValue").value,value=Number(raw);
    if(!number||!currency||!raw||!Number.isFinite(value)||value<0||rows.some(x=>x.number===number))throw Error("أدخل فاتورة صالحة برقم غير مكرر");
-   rows.push({number,value,currency});
+   rows.push({number,value,currency,...(el("invoiceBill").value?{billNumber:el("invoiceBill").value}:{})});
   }else{
    const number=el("newContainerNumber").value.trim(),description=el("newContainerDescription").value.trim();
    if(!number||rows.some(x=>x.number===number))throw Error("أدخل رقم حاوية غير مكرر");
-   rows.push({number,description});
+   rows.push({number,description,...(el("containerBill").value?{billNumber:el("containerBill").value}:{})});
   }
   shipment[kind]=rows;
   await call("/admin/import","POST",{shipments:[shipment]});await load();
@@ -279,6 +289,7 @@ async function addCollection(kind){
   message("تم حفظ القائمة في مصدر بيانات الاختبار؛ أعد الاستعلام من Gateway",true);
  }catch(e){message(e.message,false)}finally{button.disabled=false}
 }
+el("addBill").addEventListener("click",()=>addCollection("bills"));
 el("addInvoice").addEventListener("click",()=>addCollection("invoices"));
 el("addContainer").addEventListener("click",()=>addCollection("containers"));
 el("import").addEventListener("click",async()=>{

@@ -15,6 +15,20 @@ public sealed class MockShipment
     public string ShipmentType { get; set; } = "";
     public string QuotaCode { get; set; } = "";
     public string ManifestNumber { get; set; } = "";
+    // Canonical bills array, with fallback for older single-bill payloads.
+    private List<MockBill>? bills;
+    public List<MockBill> Bills
+    {
+        get => bills ?? (string.IsNullOrWhiteSpace(BillNumber) ? [] :
+            [new MockBill { Number = BillNumber, ManifestNumber = ManifestNumber, DeliveryOrder = DeliveryOrder, LoadingCountry = LoadingCountry, LoadingPort = LoadingPort, DischargePort = DischargePort, ShippingDate = ShippingDate, DischargeDate = DischargeDate }]);
+        set => bills = value ?? [];
+    }
+    public int BillCount => Bills.Count;
+    public void NormalizeBills()
+    {
+        bills = Bills;
+        BillNumber = bills[0].Number;
+    }
     public string BillNumber { get; set; } = "";
     public string DeliveryOrder { get; set; } = "";
     public string LoadingCountry { get; set; } = "";
@@ -69,11 +83,25 @@ public sealed class MockShipment
     public ReleaseProcedureInfo? ReleaseProcedure { get; set; }
     public List<MockDeclarationItem> Items { get; set; } = [];
 }
-public sealed record MockInvoice(string Number, decimal Value, string Currency);
+public sealed class MockBill
+{
+    public string Number { get; set; } = "";
+    public string? ManifestNumber { get; set; }
+    public string? DeliveryOrder { get; set; }
+    public string? LoadingCountry { get; set; }
+    public string? LoadingPort { get; set; }
+    public string? DischargePort { get; set; }
+    public string? ShippingDate { get; set; }
+    public string? DischargeDate { get; set; }
+}
+public sealed record MockInvoice(string Number, decimal Value, string Currency,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? BillNumber = null);
 public sealed class MockContainer
 {
     public string Number { get; set; } = "";
     public string Description { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BillNumber { get; set; }
 }
 public sealed class MockDeclarationItem
 {
@@ -110,7 +138,15 @@ public static class MockValidation
         if (s.TaxRegistrationNumber is null || (s.TaxRegistrationNumber.Length != 0 &&
             !System.Text.RegularExpressions.Regex.IsMatch(s.TaxRegistrationNumber, @"\A[0-9]{9}\z")))
             errors.Add("taxRegistrationNumber: expected 9 ASCII digits as text or empty for legacy records");
-        if (string.IsNullOrWhiteSpace(s.BillNumber)) errors.Add("billNumber is required");
+        var billNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (s.Bills.Count == 0 || s.Bills.Any(b => b is null || string.IsNullOrWhiteSpace(b.Number) || !billNumbers.Add(b.Number.Trim())))
+            errors.Add("bills: at least one bill with a unique nonblank number is required");
+        else
+            s.NormalizeBills();
+        bool KnownBill(string? number) => number is null || (!string.IsNullOrWhiteSpace(number) && billNumbers.Contains(number.Trim()));
+        if (s.Invoices.Any(i => i is not null && !KnownBill(i.BillNumber)) ||
+            (s.Containers?.Any(c => c is not null && !KnownBill(c.BillNumber)) ?? false))
+            errors.Add("billNumber references must match a bill on the same shipment");
         var parts = new string?[] { s.DeclarationPart2, s.DeclarationPart3, s.DeclarationPart4, s.DeclarationPart5, s.DeclarationPart6 };
         if (s.DeclarationYear.HasValue || parts.Any(x => x is not null))
         {
