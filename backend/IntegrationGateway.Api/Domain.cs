@@ -28,6 +28,20 @@ public sealed class Shipment
     public string ShipmentType { get; set; } = "";
     public string QuotaCode { get; set; } = "";
     public string ManifestNumber { get; set; } = "";
+    // Canonical bills array, with fallback for older single-bill payloads.
+    private List<BillInfo>? bills;
+    public List<BillInfo> Bills
+    {
+        get => bills ?? (string.IsNullOrWhiteSpace(BillNumber) ? [] :
+            [new BillInfo { Number = BillNumber, ManifestNumber = ManifestNumber, DeliveryOrder = DeliveryOrder, LoadingCountry = LoadingCountry, LoadingPort = LoadingPort, DischargePort = DischargePort, ShippingDate = ShippingDate, DischargeDate = DischargeDate }]);
+        set => bills = value ?? [];
+    }
+    public int BillCount => Bills.Count;
+    public void NormalizeBills()
+    {
+        bills = Bills;
+        BillNumber = bills[0].Number;
+    }
     public string BillNumber { get; set; } = "";
     public string DeliveryOrder { get; set; } = "";
     public string LoadingCountry { get; set; } = "";
@@ -83,11 +97,25 @@ public sealed class Shipment
     public List<DeclarationItem> Items { get; set; } = [];
 }
 
-public sealed record InvoiceInfo(string Number, decimal Value, string Currency);
+public sealed class BillInfo
+{
+    public string Number { get; set; } = "";
+    public string? ManifestNumber { get; set; }
+    public string? DeliveryOrder { get; set; }
+    public string? LoadingCountry { get; set; }
+    public string? LoadingPort { get; set; }
+    public string? DischargePort { get; set; }
+    public string? ShippingDate { get; set; }
+    public string? DischargeDate { get; set; }
+}
+public sealed record InvoiceInfo(string Number, decimal Value, string Currency,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? BillNumber = null);
 public sealed class ContainerInfo
 {
     public string Number { get; set; } = "";
     public string Description { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BillNumber { get; set; }
 }
 public sealed class DeclarationItem
 {
@@ -127,7 +155,15 @@ public static class ShipmentRules
         if (s.TaxRegistrationNumber is null || (s.TaxRegistrationNumber.Length != 0 &&
             !Regex.IsMatch(s.TaxRegistrationNumber, @"\A[0-9]{9}\z")))
             issues.Add("taxRegistrationNumber: expected 9 ASCII digits as text or empty for legacy records");
-        if (string.IsNullOrWhiteSpace(s.BillNumber)) issues.Add("billNumber is required");
+        var billNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (s.Bills.Count == 0 || s.Bills.Any(b => b is null || string.IsNullOrWhiteSpace(b.Number) || !billNumbers.Add(b.Number.Trim())))
+            issues.Add("bills: at least one bill with a unique nonblank number is required");
+        else
+            s.NormalizeBills();
+        bool KnownBill(string? number) => number is null || (!string.IsNullOrWhiteSpace(number) && billNumbers.Contains(number.Trim()));
+        if (s.Invoices.Any(i => i is not null && !KnownBill(i.BillNumber)) ||
+            (s.Containers?.Any(c => c is not null && !KnownBill(c.BillNumber)) ?? false))
+            issues.Add("billNumber references must match a bill on the same shipment");
         var parts = new string?[] { s.DeclarationPart2, s.DeclarationPart3, s.DeclarationPart4, s.DeclarationPart5, s.DeclarationPart6 };
         if (s.DeclarationYear.HasValue || parts.Any(x => x is not null))
         {
@@ -180,7 +216,7 @@ public static class ShipmentRules
         preliminaryNumber = s.PreliminaryNumber, customsAcceptedValue = s.CustomsAcceptedValue,
         deductionApprovalMessageId = s.DeductionApprovalMessageId, deductionApprovedAt = s.DeductionApprovedAt,
         declarationDate = s.DeclarationDate, manifestNumber = s.ManifestNumber,
-        billNumber = s.BillNumber, deliveryOrder = s.DeliveryOrder,
+        billNumber = s.Bills.FirstOrDefault()?.Number ?? s.BillNumber, bills = s.Bills, billCount = s.BillCount, deliveryOrder = s.DeliveryOrder,
         commodity = s.Commodity, workstation = s.Workstation,
         loadingCountry = s.LoadingCountry, loadingPort = s.LoadingPort,
         dischargePort = s.DischargePort, shippingDate = s.ShippingDate,

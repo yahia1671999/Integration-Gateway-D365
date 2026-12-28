@@ -89,6 +89,25 @@ for shipment in (call(MOCK, "/shipments/" + cr_aci), mapped, preview):
     assert shipment["customsAcceptedValue"] == 0.3
 print("PASS: Six customs declaration components, preliminary limit, read-only decimal total across source and Dynamics payload")
 
+# Multiple bills per ACI, independent invoice values and optional associations.
+bills = [{"number":"BOL-UAT-A","manifestNumber":"M-101"},{"number":"BOL-UAT-B","manifestNumber":"M-102"}]
+multi = dict(cr_shipment, billNumber="", bills=bills,
+             invoices=[dict(i,billNumber=bills[n%2]["number"]) for n,i in enumerate(cr_shipment["invoices"])],
+             containers=[dict(c,billNumber=bills[n%2]["number"]) for n,c in enumerate(cr_shipment["containers"])])
+for invalid in (dict(multi,bills=[]),dict(multi,bills=bills+[{"number":" bol-uat-a "}]),
+                dict(multi,invoices=[dict(multi["invoices"][0],billNumber="UNKNOWN")]),
+                dict(multi,containers=[dict(multi["containers"][0],billNumber="UNKNOWN")])):
+    call(MOCK,"/admin/import",{"shipments":[invalid]},expected=422)
+call(MOCK,"/admin/import",{"shipments":[multi]})
+multi_lookup=call(GW,"/shipments/"+cr_aci)
+multi_preview=call(GW,"/integration/d365/preview",{"acid":cr_aci,"legalEntity":"EG01","operation":"SHIPMENT"})["request"]["shipment"]
+for row in (call(MOCK,"/shipments/"+cr_aci),multi_lookup,multi_preview):
+    assert row["billNumber"]=="BOL-UAT-A" and row["billCount"]==2
+    assert [b["number"] for b in row["bills"]]==["BOL-UAT-A","BOL-UAT-B"]
+    assert row["bills"][1]["manifestNumber"]=="M-102"
+    assert row["invoices"]==multi["invoices"] and row["containers"]==multi["containers"]
+assert legacy["billCount"]==1 and legacy["bills"][0]["number"]==legacy["billNumber"]
+print("PASS: multiple bills, legacy bill fallback, invoice/container associations and Dynamics preview")
 # Read the independent source, then simulate Dynamics sending payment approval.
 source = call(MOCK, "/shipments/" + ACI)
 assert source["taxRegistrationNumber"] == "010000001"

@@ -66,6 +66,11 @@ paths:
                 properties:
                   declarationStatus: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION, DEDUCTED, CUSTOMS_RELEASE_HOLD, FREE_ZONE_PROCEDURES_COMPLETED]}
                   releaseProcedure: {$ref: '#/components/schemas/ReleaseProcedure'}
+                  billNumber: {type: string, description: First bill for legacy consumers}
+                  bills:
+                    type: array
+                    items: {$ref: '#/components/schemas/Bill'}
+                  billCount: {type: integer, readOnly: true}
                   invoices:
                     type: array
                     items: {$ref: '#/components/schemas/Invoice'}
@@ -233,6 +238,18 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    Bill:
+      type: object
+      required: [number]
+      properties:
+        number: {type: string, minLength: 1}
+        manifestNumber: {type: string, nullable: true}
+        deliveryOrder: {type: string, nullable: true}
+        loadingCountry: {type: string, nullable: true}
+        loadingPort: {type: string, nullable: true}
+        dischargePort: {type: string, nullable: true}
+        shippingDate: {type: string, nullable: true}
+        dischargeDate: {type: string, nullable: true}
     ReleaseProcedure:
       type: object
       nullable: true
@@ -253,9 +270,10 @@ components:
         number: {type: string}
         value: {type: number, minimum: 0}
         currency: {type: string, description: Raw invoice currency code}
+        billNumber: {type: string, nullable: true, description: Optional reference to bill in same shipment}
     Shipment:
       type: object
-      required: [acid, importerName, commercialRegister, billNumber, status, containers, items]
+      required: [acid, importerName, commercialRegister, status, containers, items]
       properties:
         acid: {type: string, pattern: '^[0-9]{19}$'}
         importerName: {type: string}
@@ -263,7 +281,12 @@ components:
         taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001', description: 'Importer TRN; empty for legacy missing data; preserve leading zeros'}
         quotaCode: {type: string}
         manifestNumber: {type: string}
-        billNumber: {type: string}
+        billNumber: {type: string, description: Legacy first bill number; required when bills omitted}
+        bills:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/Bill'}
+        billCount: {type: integer, readOnly: true, minimum: 1}
         deliveryOrder: {type: string}
         loadingCountry: {type: string}
         loadingPort: {type: string}
@@ -277,6 +300,7 @@ components:
             properties:
               number: {type: string}
               description: {type: string}
+              billNumber: {type: string, nullable: true}
         invoices:
           type: array
           items: {$ref: '#/components/schemas/Invoice'}
@@ -365,6 +389,18 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    Bill:
+      type: object
+      required: [number]
+      properties:
+        number: {type: string, minLength: 1}
+        manifestNumber: {type: string, nullable: true}
+        deliveryOrder: {type: string, nullable: true}
+        loadingCountry: {type: string, nullable: true}
+        loadingPort: {type: string, nullable: true}
+        dischargePort: {type: string, nullable: true}
+        shippingDate: {type: string, nullable: true}
+        dischargeDate: {type: string, nullable: true}
     ReleaseProcedure:
       type: object
       nullable: true
@@ -384,6 +420,7 @@ components:
       properties:
         number: {type: string, description: Unique container number per ACI}
         description: {type: string}
+        billNumber: {type: string, nullable: true}
     Invoice:
       type: object
       required: [number, value, currency]
@@ -391,9 +428,10 @@ components:
         number: {type: string}
         value: {type: number, minimum: 0}
         currency: {type: string, description: Raw invoice currency code}
+        billNumber: {type: string, nullable: true, description: Optional reference to bill in same shipment}
     Shipment:
       type: object
-      required: [acid, importerName, commercialRegister, billNumber, status, containers, items]
+      required: [acid, importerName, commercialRegister, status, containers, items]
       properties:
         acid: {type: string, pattern: '^[0-9]{19}$'}
         importerName: {type: string}
@@ -401,7 +439,12 @@ components:
         taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001', description: 'Importer TRN; empty for legacy missing data; preserve leading zeros'}
         quotaCode: {type: string}
         manifestNumber: {type: string}
-        billNumber: {type: string}
+        billNumber: {type: string, description: Legacy first bill number; required when bills omitted}
+        bills:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/Bill'}
+        billCount: {type: integer, readOnly: true, minimum: 1}
         deliveryOrder: {type: string}
         loadingCountry: {type: string}
         loadingPort: {type: string}
@@ -415,6 +458,7 @@ components:
             properties:
               number: {type: string}
               description: {type: string}
+              billNumber: {type: string, nullable: true}
         invoices:
           type: array
           items: {$ref: '#/components/schemas/Invoice'}
