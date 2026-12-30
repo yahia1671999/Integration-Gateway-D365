@@ -48,12 +48,12 @@ paths:
   /shipments/{acid}:
     get:
       operationId: getShipment
-      summary: Retrieve shipment by 19-digit ACI (LIVE uses NAFEZA adapter)
+      summary: Retrieve shipment by numeric ACI (LIVE uses NAFEZA adapter)
       parameters:
         - in: path
           name: acid
           required: true
-          schema: {type: string, pattern: '^[0-9]{19}$'}
+          schema: {type: string, pattern: '^[0-9]+$'}
           example: '4158478851991234001'
       responses:
         '200':
@@ -146,7 +146,7 @@ paths:
               type: object
               required: [acid, status]
               properties:
-                acid: {type: string, pattern: '^[0-9]{19}$'}
+                acid: {type: string, pattern: '^[0-9]+$'}
                 status: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION]}
       responses:
         '200': {description: Status updated}
@@ -178,7 +178,7 @@ paths:
               type: object
               required: [acid, legalEntity, operation]
               properties:
-                acid: {type: string, pattern: '^[0-9]{19}$'}
+                acid: {type: string, pattern: '^[0-9]+$'}
                 legalEntity: {type: string}
                 operation: {type: string, enum: [SHIPMENT, DECLARATION_READY]}
       responses:
@@ -200,7 +200,7 @@ paths:
               required: [messageId, acid, transactionId]
               properties:
                 messageId: {type: string, format: uuid}
-                acid: {type: string, pattern: '^[0-9]{19}
+                acid: {type: string, pattern: '^[0-9]+
     post:
       summary: MOCK-only final D365 decision after internal procedures
       security: [{SimApiKey: []}]
@@ -214,7 +214,7 @@ paths:
               required: [messageId, acid, holdReference, decisionReference, decision, completedAt]
               properties:
                 messageId: {type: string, format: uuid}
-                acid: {type: string, pattern: '^[0-9]{19}$'}
+                acid: {type: string, pattern: '^[0-9]+$'}
                 holdReference: {type: string}
                 decisionReference: {type: string}
                 decision: {type: string, maxLength: 2000, description: Final decision without financial details}
@@ -275,7 +275,7 @@ components:
       type: object
       required: [acid, importerName, commercialRegister, status, containers, items]
       properties:
-        acid: {type: string, pattern: '^[0-9]{19}$'}
+        acid: {type: string, pattern: '^[0-9]+$'}
         importerName: {type: string}
         commercialRegister: {type: string}
         taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001', description: 'Importer TRN; empty for legacy missing data; preserve leading zeros'}
@@ -365,7 +365,7 @@ components:
               required: [messageId, acid, holdReference, decisionReference, decision, completedAt]
               properties:
                 messageId: {type: string, format: uuid}
-                acid: {type: string, pattern: '^[0-9]{19}$'}
+                acid: {type: string, pattern: '^[0-9]+$'}
                 holdReference: {type: string}
                 decisionReference: {type: string}
                 decision: {type: string, maxLength: 2000, description: Final decision without financial details}
@@ -433,7 +433,7 @@ components:
       type: object
       required: [acid, importerName, commercialRegister, status, containers, items]
       properties:
-        acid: {type: string, pattern: '^[0-9]{19}$'}
+        acid: {type: string, pattern: '^[0-9]+$'}
         importerName: {type: string}
         commercialRegister: {type: string}
         taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001', description: 'Importer TRN; empty for legacy missing data; preserve leading zeros'}
