@@ -202,6 +202,7 @@ public sealed class ItemCategoryConverter : System.Text.Json.Serialization.JsonC
             return reader.GetString()?.Trim() switch
             {
                 null or "" => null,
+                "أجهزة منزلية" or "ملابس" or "قطع غيار" or "أدوات منزلية" or "أحذية ومنتجات جلدية" or "مستلزمات الحاسب" => null,
                 "1" or "مسموح" or "Allowed" => 1,
                 "2" or "مرشد" or "Rationed" => 2,
                 _ => throw new System.Text.Json.JsonException("Invalid itemCategory")
