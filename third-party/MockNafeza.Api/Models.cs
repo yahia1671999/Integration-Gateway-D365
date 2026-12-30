@@ -12,6 +12,7 @@ public sealed class MockShipment
     public string CommercialRegister { get; set; } = "";
     public string TaxRegistrationNumber { get; set; } = "";
     public string Consignee { get; set; } = "";
+    public string Notify { get; set; } = "";
     public string ShipmentType { get; set; } = "";
     public string QuotaCode { get; set; } = "";
     public string ManifestNumber { get; set; } = "";
@@ -85,6 +86,7 @@ public sealed class MockShipment
 }
 public sealed class MockBill
 {
+    public string? BillType { get; set; }
     public string Number { get; set; } = "";
     public string? ManifestNumber { get; set; }
     public string? DeliveryOrder { get; set; }
@@ -108,7 +110,9 @@ public sealed class MockDeclarationItem
     public int LineNumber { get; set; }
     public string Description { get; set; } = "";
     public string HsCode { get; set; } = "";
-    public string ItemCategory { get; set; } = "";
+    [System.Text.Json.Serialization.JsonConverter(typeof(ItemCategoryConverter))]
+    public int? ItemCategory { get; set; }
+    public decimal? ServiceFees { get; set; }
     public decimal InvoiceValue { get; set; }
     public string Currency { get; set; } = "";
     public decimal ExchangeRate { get; set; }
@@ -122,7 +126,7 @@ public sealed record MockImportRequest(List<MockShipment> Shipments);
 public static class MockValidation
 {
     private static readonly System.Text.RegularExpressions.Regex Acipattern =
-        new(@"\A[0-9]{19}\z", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"\A[0-9]+\z", System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly HashSet<string> Statuses =
         ["NOT_READY", "UNDER_REVIEW", "SHIPMENT_RECEIVED", "READY_FOR_DEDUCTION"];
 
@@ -132,7 +136,7 @@ public static class MockValidation
     {
         var errors = new List<string>();
         if (s is null) { errors.Add("shipment is required"); return errors; }
-        if (!IsAci(s.Acid)) errors.Add("acid must be 19 ASCII digits");
+        if (!IsAci(s.Acid)) errors.Add("acid must be nonempty ASCII digits");
         if (string.IsNullOrWhiteSpace(s.ImporterName)) errors.Add("importerName is required");
         if (string.IsNullOrWhiteSpace(s.CommercialRegister)) errors.Add("commercialRegister is required");
         if (s.TaxRegistrationNumber is null || (s.TaxRegistrationNumber.Length != 0 &&
@@ -170,6 +174,8 @@ public static class MockValidation
         if (s.Containers is null || s.Containers.Any(c => c is null || string.IsNullOrWhiteSpace(c.Number) || c.Description is null) ||
             s.Containers.Select(c => c.Number.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != s.Containers.Count)
             errors.Add("containers: array required, with a unique non-empty number and a description for each container");
+        if (s.Items?.Any(i => i.ItemCategory is not (null or 1 or 2) || i.ServiceFees is < 0 || (i.ItemCategory != 1 && i.ServiceFees is > 0)) == true)
+            errors.Add("invalid item category or service fees");
         if (s.Items is null) errors.Add("items must be an array");
         if (s.Items is not null && (
             s.Items.Any(x => x.LineNumber <= 0 || string.IsNullOrWhiteSpace(x.HsCode) || x.InvoiceValue < 0)
@@ -184,3 +190,27 @@ public static class MockValidation
 }
 
 public sealed record MockTaxRegistrationChange(string Acid, string TaxRegistrationNumber);
+
+public sealed class ItemCategoryConverter : System.Text.Json.Serialization.JsonConverter<int?>
+{
+    public override int? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+    {
+        if (reader.TokenType == System.Text.Json.JsonTokenType.Null) return null;
+        if (reader.TokenType == System.Text.Json.JsonTokenType.Number && reader.TryGetInt32(out var code) && code is 1 or 2) return code;
+        if (reader.TokenType == System.Text.Json.JsonTokenType.String)
+        {
+            return reader.GetString()?.Trim() switch
+            {
+                null or "" => null,
+                "1" or "مسموح" or "Allowed" => 1,
+                "2" or "مرشد" or "Rationed" => 2,
+                _ => throw new System.Text.Json.JsonException("Invalid itemCategory")
+            };
+        }
+        throw new System.Text.Json.JsonException("Invalid itemCategory");
+    }
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, int? value, System.Text.Json.JsonSerializerOptions options)
+    {
+        if (value.HasValue) writer.WriteNumberValue(value.Value); else writer.WriteNullValue();
+    }
+}
