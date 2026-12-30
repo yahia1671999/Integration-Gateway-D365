@@ -202,7 +202,10 @@ public sealed class ItemCategoryConverter : System.Text.Json.Serialization.JsonC
             return reader.GetString()?.Trim() switch
             {
                 null or "" => null,
-                "أجهزة منزلية" or "ملابس" or "قطع غيار" or "أدوات منزلية" or "أحذية ومنتجات جلدية" or "مستلزمات الحاسب" => null,
+                // V2.0 stored goods descriptions here. V2.1 leaves those lines unclassified.
+                "أجهزة منزلية" or "ملابس" or "قطع غيار" or "أدوات منزلية" or "أحذية ومنتجات جلدية" or "مستلزمات الحاسب"
+                    or "أحذية" or "منتجات جلدية" or "منسوجات" or "إلكترونيات" or "إضاءة" or "ألعاب" or "حقائب"
+                    or "مفروشات" or "عدد يدوية" or "أدوات مكتبية" or "ملابس جاهزة" or "قطع غيار سيارات" => null,
                 "1" or "مسموح" or "Allowed" => 1,
                 "2" or "مرشد" or "Rationed" => 2,
                 _ => throw new System.Text.Json.JsonException("Invalid itemCategory")

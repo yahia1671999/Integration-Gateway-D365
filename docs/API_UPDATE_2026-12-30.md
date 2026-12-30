@@ -13,5 +13,18 @@ Status: development branch, not a verified deployment. MOCK/SIMULATION only; off
 ## Routes
 Existing /api/v1/shipments/{acid}, /declarations/{id}, /simulator/import, /integration/d365/preview and MOCK workflow routes remain. Mock JSON import through existing admin endpoint. Gateway local :5080, Mock :5090. Use respective keys; never include real data in public demo.
 
+## D365 Customs mapping
+
+| API field | D365 control and value |
+| --- | --- |
+| `acid` | `PAR_PermitIntegrationData_AciIdNum` displays the text identifier. D365 validates against the existing 50-character ACI field before saving. |
+| `consignee` | `PAR_ShippingAndPorts_Consignee` reads the shipment's Consignee. |
+| `notify` | `PAR_ShippingAndPorts_Notify` reads the shipment's Notify party. |
+| `bills[].number` | `PermitDeclarationShipmentBillNumber` displays each bill number. |
+| `bills[].manifestNumber` | `ShipmentBillManifestNumber` displays the manifest for each bill. |
+| `bills[].billType` | `ShipmentBillType` displays the supplied type or is blank when absent. |
+| `items[].itemCategory` | `NafezaItem_ApiDeclarationKind` displays Allowed or Rationed. Legacy goods descriptions leave the classification blank. |
+| `items[].serviceFees` | The shipment snapshot retains the fee per line in EGP. `PAR_NafezaFactoringShipment.AuthorityFees` stores their total for the hidden `AuthorityFeesDisplay` control. |
+
 ## Release gates
 Compile both .NET apps and Next.js; run integration and regression tests with 6-, 19-, and 20-digit IDs, leading zeros, invalid inputs, duplicate bills, allowed/rationed items, old data, Excel roundtrip, certificate publication/immutability, workflow and D365 X++ build. Review data migration and remaining hard-coded limits; validate OpenAPI and actual mappings. Do not merge/deploy without passing checks. No official live deployment claimed.

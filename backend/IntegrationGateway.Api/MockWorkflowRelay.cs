@@ -2,7 +2,6 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace IntegrationGateway.Api;
 
@@ -51,7 +50,6 @@ public sealed class MockWorkflowRelay(HttpClient http, IConfiguration config)
 }
 public static class MockWorkflowRoutes
 {
-    private static bool ValidAci(string? acid)=>acid!=null&&Regex.IsMatch(acid,@"\A[0-9]{19}\z");
     public static void MapMockWorkflow(this RouteGroupBuilder api,string mode)
     {
         api.MapGet("/workflow/import-quotas",(MockWorkflowRelay relay,IShipmentStore db,
@@ -107,7 +105,7 @@ public static class MockWorkflowRoutes
         var a=Encoding.UTF8.GetBytes(http.Request.Headers["X-Gateway-Api-Key"].ToString());
         var b=Encoding.UTF8.GetBytes(expected);
         if(a.Length!=b.Length||!CryptographicOperations.FixedTimeEquals(a,b))return Results.Unauthorized();
-        if(action!="IMPORT_QUOTA_TOTALS"&&!ValidAci(acid))
+        if(action!="IMPORT_QUOTA_TOTALS"&&!ShipmentRules.IsValidAci(acid))
             return Results.BadRequest(new {success=false,error="INVALID_ACI_FORMAT"});
         if(body.HasValue && (!body.Value.TryGetProperty("messageId",out var id)||
             id.ValueKind!=JsonValueKind.String||!Guid.TryParse(id.GetString(),out var guid)||guid==Guid.Empty))
