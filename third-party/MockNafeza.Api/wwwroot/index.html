@@ -52,7 +52,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 </section>
 <section class="panel">
  <h2>بيانات الشحنة وتعديل الحالة</h2>
- <div class="row"><div><label>رقم ACI</label><input id="aci" dir="ltr" placeholder="19 digits" maxlength="19"/></div><button id="lookup" type="button">استعلام</button><div><label for="status">الحالة الجديدة</label><select id="status"><option value="NOT_READY">غير جاهز</option><option value="SHIPMENT_RECEIVED">إعادة إرسال الشهادة الجمركية</option><option value="UNDER_REVIEW">تحت المراجعة</option><option value="READY_FOR_DEDUCTION">جاهز للتخصيم</option><option value="CUSTOMS_RELEASE_HOLD" disabled>إيقاف مؤقت من الإفراج الجمركي</option><option value="FREE_ZONE_PROCEDURES_COMPLETED" disabled>تم اتخاذ إجراءات المنطقة الحرة</option><option value="DEDUCTED" disabled>تم التخصيم (بعد الاعتماد)</option></select></div><button id="save" type="button">حفظ حالة الإقرار</button></div>
+ <div class="row"><div><label>رقم ACI</label><input id="aci" dir="ltr" placeholder="ACI / parcel number"/></div><button id="lookup" type="button">استعلام</button><div><label for="status">الحالة الجديدة</label><select id="status"><option value="NOT_READY">غير جاهز</option><option value="SHIPMENT_RECEIVED">إعادة إرسال الشهادة الجمركية</option><option value="UNDER_REVIEW">تحت المراجعة</option><option value="READY_FOR_DEDUCTION">جاهز للتخصيم</option><option value="CUSTOMS_RELEASE_HOLD" disabled>إيقاف مؤقت من الإفراج الجمركي</option><option value="FREE_ZONE_PROCEDURES_COMPLETED" disabled>تم اتخاذ إجراءات المنطقة الحرة</option><option value="DEDUCTED" disabled>تم التخصيم (بعد الاعتماد)</option></select></div><button id="save" type="button">حفظ حالة الإقرار</button></div>
  <div id="resendReasonField" hidden style="margin-top:12px"><label for="resendReason">سبب إعادة الإرسال</label><input id="resendReason" maxlength="2000"/></div>
  <p id="receivedResendReason" hidden aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
  <div class="row" style="margin-top:16px"><div><label for="taxRegistration">رقم التسجيل الضريبي (9 أرقام)</label><input id="taxRegistration" dir="ltr" inputmode="numeric" placeholder="010000001"/></div><button id="saveTaxRegistration" type="button">حفظ الرقم الضريبي للشحنة</button></div>
@@ -104,7 +104,7 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
 </section>
 <section class="panel">
  <h2>استيراد شحنات JSON إلى مصدر البيانات الخارجي</h2>
- <p class="muted">الصيغة: <code>{"shipments":[{"acid":"19 digits",...}]}</code>، بحد أقصى 100 شحنة. الإدخال محصور على بيانات اختبار خيالية.</p>
+ <p class="muted">الصيغة: <code>{"shipments":[{"acid":"digits",...}]}</code>، بحد أقصى 100 شحنة. الإدخال محصور على بيانات اختبار خيالية.</p>
  <textarea id="jsonInput" placeholder='{"shipments":[{"acid":"...","importerName":"...","commercialRegister":"...","taxRegistrationNumber":"010000001","billNumber":"...","status":"NOT_READY","containers":[],"items":[]}]}'></textarea>
  <div class="toolbar"><button id="import" type="button">استيراد JSON</button><button class="outline" id="download" type="button">تصدير الشحنات JSON</button><button class="warn" id="reset" type="button">استعادة البيانات التجريبية الأصلية</button></div>
 </section>
@@ -239,7 +239,7 @@ el("save").addEventListener("click",async()=>{
 });
 async function submitRelease(action,payload){
  const acid=el("aci").value.trim();
- if(!/^[0-9]{19}$/.test(acid)){message("حدد ACI صالحًا",false);return}
+ if(!/^[0-9]+$/.test(acid)){message("حدد ACI صالحًا",false);return}
  try{await call("/admin/workflow/"+action,"POST",{messageId:crypto.randomUUID(),acid,...payload});await load();show(await call("/shipments/"+encodeURIComponent(acid)));message("تم تسجيل الإجراء الرقابي التجريبي",true)}catch(e){}
 }
 el("releaseHold").addEventListener("click",()=>submitRelease("release-hold",{holdReference:el("holdRef").value.trim(),holdReason:el("holdReason").value.trim(),heldAt:new Date().toISOString()}));
@@ -249,7 +249,7 @@ el("saveDeclarationParts").addEventListener("click",async()=>{
  const acid=el("aci").value.trim();
  const declarationYear=el("declarationYear").value.trim();
  const parts={declarationPart2:el("declarationPart2").value.trim(),declarationPart3:el("declarationPart3").value.trim(),declarationPart4:el("declarationPart4").value.trim(),declarationPart5:el("declarationPart5").value.trim(),declarationPart6:el("declarationPart6").value.trim()};
- if(!/^[0-9]{19}$/.test(acid)||!/^\d{4}$/.test(declarationYear)||Object.values(parts).some(x=>!x)){message("استكمل الخانات الست ورقم ACI",false);return}
+ if(!/^[0-9]+$/.test(acid)||!/^\d{4}$/.test(declarationYear)||Object.values(parts).some(x=>!x)){message("استكمل الخانات الست ورقم ACI",false);return}
  try{await call("/admin/declaration-parts","POST",{acid,declarationYear:Number(declarationYear),...parts});await load();if(el("aci").value.trim()===acid)show(await call("/shipments/"+encodeURIComponent(acid)));message("تم حفظ خانات الإقرار",true)}catch(e){}
 });
 el("saveTaxRegistration").addEventListener("click",async()=>{
@@ -264,7 +264,7 @@ el("saveTaxRegistration").addEventListener("click",async()=>{
 });
 async function addCollection(kind){
  const acid=el("aci").value.trim();
- if(!/^[0-9]{19}$/.test(acid)){message("حدد ACI صالحًا",false);return}
+ if(!/^[0-9]+$/.test(acid)){message("حدد ACI صالحًا",false);return}
  const button=el(kind==="bills"?"addBill":kind==="invoices"?"addInvoice":"addContainer");
  button.disabled=true;
  try{
@@ -304,7 +304,7 @@ el("download").addEventListener("click",()=>{
 });
 async function readWorkflow(){
  const aci=el("aci").value.trim();
- if(!/^[0-9]{19}$/.test(aci)){message("حدد ACI من 19 رقمًا",false);return}
+ if(!/^[0-9]+$/.test(aci)){message("حدد ACI رقميًا",false);return}
  try{const w=await call("/workflow/"+encodeURIComponent(aci));el("workflowView").textContent=JSON.stringify(w,null,2);
   if(w.certificate){el("certificateNo").value=w.certificate.certificateNumber;el("preliminaryNo").value=w.certificate.preliminaryNumber||"";el("revision").value=w.certificate.revision+(w.discrepancy?1:0);el("date46").value=w.certificate.date46||"";el("usdExchangeRateDate46").value=w.certificate.usdExchangeRateDate46??"";}
   message("تم عرض دورة الإقرار والاستلام",true)
