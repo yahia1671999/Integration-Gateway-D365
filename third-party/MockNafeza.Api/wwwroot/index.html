@@ -59,8 +59,8 @@ pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;bac
  <p class="muted">تعديل بيانات الاختبار في مصدر الشحنة فقط؛ لا يغير نسخة شهادة منشورة. أعد الاستعلام من Gateway.</p>
  <h3>البوالص والفواتير والحاويات لنفس ACI</h3>
  <p id="collectionSummary" aria-live="polite">—</p>
- <div class="row"><div><label for="newBillNumber">رقم البوليصة</label><input id="newBillNumber"/></div><div><label for="newBillManifest">رقم المانيفستو</label><input id="newBillManifest"/></div><button id="addBill" type="button">إضافة بوليصة</button></div>
- <div class="tablewrap"><table><thead><tr><th>رقم البوليصة</th><th>رقم المانيفستو</th></tr></thead><tbody id="billRows"></tbody></table></div>
+ <div class="row"><div><label for="newBillNumber">رقم البوليصة</label><input id="newBillNumber"/></div><div><label for="newBillManifest">رقم المانيفستو</label><input id="newBillManifest"/></div><div><label for="newBillType">نوع البوليصة</label><input id="newBillType" value="وارد"/></div><button id="addBill" type="button">إضافة بوليصة</button></div>
+ <div class="tablewrap"><table><thead><tr><th>رقم البوليصة</th><th>رقم المانيفستو</th><th>نوع البوليصة</th></tr></thead><tbody id="billRows"></tbody></table></div>
  <div class="row"><div><label for="newInvoiceNumber">رقم الفاتورة</label><input id="newInvoiceNumber"/></div><div><label for="newInvoiceValue">القيمة</label><input id="newInvoiceValue" type="number" min="0" step="any"/></div><div><label for="newInvoiceCurrency">عملة الفاتورة</label><input id="newInvoiceCurrency"/></div><div><label for="invoiceBill">البوليصة المرتبطة</label><select id="invoiceBill"><option value="">غير محددة</option></select></div><button id="addInvoice" type="button">إضافة فاتورة</button></div>
  <div class="row"><div><label for="newContainerNumber">رقم الحاوية</label><input id="newContainerNumber"/></div><div><label for="newContainerDescription">وصف الحاوية</label><input id="newContainerDescription"/></div><div><label for="containerBill">البوليصة المرتبطة</label><select id="containerBill"><option value="">غير محددة</option></select></div><button id="addContainer" type="button">إضافة حاوية</button></div>
  <h3>بيانات الاستيراد</h3>
@@ -144,6 +144,8 @@ function showReadOnlyDetails(s){
  el("receivedResendReason").textContent=reason?"سبب إعادة الإرسال: "+reason:"";
  el("details").textContent=s?JSON.stringify(s,null,2):"—";
  el("importSummary").textContent=s?[
+ "المستلم: "+(s.consignee||"—"),
+ "جهة الإخطار: "+(s.notify||"—"),
  "المجمع الجمركي: "+(s.area||"—"),
  "الرقم المبدئي للشهادة الجمركية: "+(s.preliminaryNumber||"—"),
  "تاريخ 46: "+(s.date46||"—"),
@@ -154,7 +156,7 @@ function showReadOnlyDetails(s){
  const bills=s?(s.bills||(s.billNumber?[{number:s.billNumber,manifestNumber:s.manifestNumber}]:[])):[];
  el("collectionSummary").textContent=s?bills.length+" بوليصة / "+(s.invoices||[]).length+" فاتورة / "+(s.containers||[]).length+" حاوية":"—";
  el("billRows").replaceChildren();
- for(const b of bills){const row=document.createElement("tr");for(const v of [b.number,b.manifestNumber||"—"]){const td=document.createElement("td");td.textContent=v;row.appendChild(td)}el("billRows").appendChild(row)}
+ for(const b of bills){const row=document.createElement("tr");for(const v of [b.number,b.manifestNumber||"—",b.billType||"—"]){const td=document.createElement("td");td.textContent=v;row.appendChild(td)}el("billRows").appendChild(row)}
  for(const id of ["invoiceBill","containerBill"]){const select=el(id),previous=select.value;select.replaceChildren(new Option("غير محددة",""),...bills.map(b=>new Option(b.number,b.number)));if(bills.some(b=>b.number===previous))select.value=previous;}
  const procedure=s?.releaseProcedure;
  el("releaseSummary").textContent=procedure?[
@@ -273,7 +275,7 @@ async function addCollection(kind){
   if(kind==="bills"){
    const number=el("newBillNumber").value.trim(),manifestNumber=el("newBillManifest").value.trim();
    if(!number||rows.some(x=>x.number.trim().toUpperCase()===number.toUpperCase()))throw Error("أدخل رقم بوليصة غير مكرر");
-   rows.push({number,manifestNumber:manifestNumber||null});
+   rows.push({number,manifestNumber:manifestNumber||null,billType:el("newBillType").value.trim()||null});
   }else if(kind==="invoices"){
    const number=el("newInvoiceNumber").value.trim(),currency=el("newInvoiceCurrency").value.trim(),raw=el("newInvoiceValue").value,value=Number(raw);
    if(!number||!currency||!raw||!Number.isFinite(value)||value<0||rows.some(x=>x.number===number))throw Error("أدخل فاتورة صالحة برقم غير مكرر");
