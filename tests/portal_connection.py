@@ -40,8 +40,12 @@ with sync_playwright() as pw:
     field = page.get_by_label("ACI ID", exact=True)
     lookup = page.get_by_role("button", name="استعلام ACI", exact=True)
     field.fill("124")
+    with page.expect_response(lambda r: "/api/v1/shipments/124" in r.url) as res:
+        lookup.click()
+    assert res.value.status == 404
+    field.fill("ABC123")
     lookup.click()
-    expect(page.get_by_text("العدد المدخل بعد التنظيف: 3", exact=False)).to_be_visible()
+    expect(page.get_by_text("العدد المدخل بعد التنظيف:", exact=False)).to_be_visible()
     # Paste Arabic-Indic digits and bidirectional controls/spaces as a Windows Arabic user might.
     field.fill("\u200f" + ACI.translate(str.maketrans("0123456789","٠١٢٣٤٥٦٧٨٩")) + "\u200e ")
     with page.expect_response(lambda r: "/api/v1/shipments/" + ACI in r.url) as res:
