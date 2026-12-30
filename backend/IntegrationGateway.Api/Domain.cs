@@ -25,6 +25,7 @@ public sealed class Shipment
     public string CommercialRegister { get; set; } = "";
     public string TaxRegistrationNumber { get; set; } = "";
     public string Consignee { get; set; } = "";
+    public string Notify { get; set; } = "";
     public string ShipmentType { get; set; } = "";
     public string QuotaCode { get; set; } = "";
     public string ManifestNumber { get; set; } = "";
@@ -99,6 +100,7 @@ public sealed class Shipment
 
 public sealed class BillInfo
 {
+    public string? BillType { get; set; }
     public string Number { get; set; } = "";
     public string? ManifestNumber { get; set; }
     public string? DeliveryOrder { get; set; }
@@ -122,7 +124,9 @@ public sealed class DeclarationItem
     public int LineNumber { get; set; }
     public string Description { get; set; } = "";
     public string HsCode { get; set; } = "";
-    public string ItemCategory { get; set; } = "";
+    [System.Text.Json.Serialization.JsonConverter(typeof(ItemCategoryConverter))]
+    public int? ItemCategory { get; set; }
+    public decimal? ServiceFees { get; set; }
     public decimal InvoiceValue { get; set; }
     public string Currency { get; set; } = "";
     public decimal ExchangeRate { get; set; }
@@ -140,7 +144,7 @@ public sealed record AuditEntry(
 
 public static class ShipmentRules
 {
-    private static readonly Regex AciPattern = new(@"\A[0-9]{19}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex AciPattern = new(@"\A[0-9]+\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly HashSet<string> AllowedStatuses =
         ["SHIPMENT_RECEIVED", "UNDER_REVIEW", "NOT_READY", "READY_FOR_DEDUCTION", "DEDUCTED", "CUSTOMS_RELEASE_HOLD", "FREE_ZONE_PROCEDURES_COMPLETED"];
 
@@ -149,7 +153,7 @@ public static class ShipmentRules
     {
         var issues = new List<string>();
         if (s is null) { issues.Add("Shipment is required"); return issues; }
-        if (!IsValidAci(s.Acid)) issues.Add("acid: expected exactly 19 digits as text");
+        if (!IsValidAci(s.Acid)) issues.Add("acid: expected nonempty ASCII digits as text");
         if (string.IsNullOrWhiteSpace(s.ImporterName)) issues.Add("importerName is required");
         if (string.IsNullOrWhiteSpace(s.CommercialRegister)) issues.Add("commercialRegister is required");
         if (s.TaxRegistrationNumber is null || (s.TaxRegistrationNumber.Length != 0 &&
@@ -197,6 +201,8 @@ public static class ShipmentRules
         if ((s.Status is "READY_FOR_DEDUCTION" or "DEDUCTED") &&
             (string.IsNullOrWhiteSpace(s.DeclarationNumber) || s.Items is not { Count: > 0 }))
             issues.Add("ready declaration requires declarationNumber and items");
+        if (s.Items?.Any(i => i.ItemCategory is not (null or 1 or 2) || i.ServiceFees is < 0 || (i.ItemCategory != 1 && i.ServiceFees is > 0)) == true)
+            issues.Add("invalid item category or service fees");
         if (s.Items is { Count: > 0 })
         {
             if (s.Items.Select(i => i.LineNumber).Distinct().Count() != s.Items.Count ||
@@ -210,7 +216,7 @@ public static class ShipmentRules
     {
         success = true, source = "DOTNET_GATEWAY", acid = s.Acid,
         importerName = s.ImporterName, commercialRegister = s.CommercialRegister,
-        taxRegistrationNumber = s.TaxRegistrationNumber, consignee = s.Consignee, shipmentType = s.ShipmentType,
+        taxRegistrationNumber = s.TaxRegistrationNumber, consignee = s.Consignee, notify = s.Notify, shipmentType = s.ShipmentType,
         quotaCode = s.QuotaCode, declarationNumber = s.DeclarationNumber,
         declarationYear = s.DeclarationYear, declarationPart2 = s.DeclarationPart2, declarationPart3 = s.DeclarationPart3, declarationPart4 = s.DeclarationPart4, declarationPart5 = s.DeclarationPart5, declarationPart6 = s.DeclarationPart6,
         preliminaryNumber = s.PreliminaryNumber, customsAcceptedValue = s.CustomsAcceptedValue,
@@ -227,4 +233,29 @@ public static class ShipmentRules
         declaredValue = s.DeclaredValue, declarationStatus = s.Status, reason = s.Reason, releaseProcedure = s.ReleaseProcedure,
         deductionEnabled = s.Status == "READY_FOR_DEDUCTION", deductionCompleted = s.Status == "DEDUCTED", items = s.Items
     };
+}
+
+public sealed class ItemCategoryConverter : System.Text.Json.Serialization.JsonConverter<int?>
+{
+    public override int? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+    {
+        if (reader.TokenType == System.Text.Json.JsonTokenType.Null) return null;
+        if (reader.TokenType == System.Text.Json.JsonTokenType.Number && reader.TryGetInt32(out var code) && code is 1 or 2) return code;
+        if (reader.TokenType == System.Text.Json.JsonTokenType.String)
+        {
+            return reader.GetString()?.Trim() switch
+            {
+                null or "" => null,
+                "أجهزة منزلية" or "ملابس" or "قطع غيار" or "أدوات منزلية" or "أحذية ومنتجات جلدية" or "مستلزمات الحاسب" => null,
+                "1" or "مسموح" or "Allowed" => 1,
+                "2" or "مرشد" or "Rationed" => 2,
+                _ => throw new System.Text.Json.JsonException("Invalid itemCategory")
+            };
+        }
+        throw new System.Text.Json.JsonException("Invalid itemCategory");
+    }
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, int? value, System.Text.Json.JsonSerializerOptions options)
+    {
+        if (value.HasValue) writer.WriteNumberValue(value.Value); else writer.WriteNullValue();
+    }
 }

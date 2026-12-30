@@ -94,3 +94,4 @@ jobs:
           python3 tests/portal_connection.py
           python3 tests/bidirectional_workflow.py
           python3 tests/release_control_portal.py
+          python3 tests/contract_v21.py

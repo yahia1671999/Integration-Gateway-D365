@@ -92,10 +92,11 @@ public sealed class PostgresShipmentStore(NpgsqlDataSource dataSource, IConfigur
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         await using (var init = new NpgsqlCommand("""
             CREATE TABLE IF NOT EXISTS gateway_shipments (
-              acid varchar(19) PRIMARY KEY,
+              acid text PRIMARY KEY,
               payload jsonb NOT NULL,
               updated_at timestamptz NOT NULL DEFAULT now()
             );
+            ALTER TABLE gateway_shipments ALTER COLUMN acid TYPE text;
             CREATE TABLE IF NOT EXISTS gateway_audit (
               id uuid PRIMARY KEY,
               occurred_at timestamptz NOT NULL,

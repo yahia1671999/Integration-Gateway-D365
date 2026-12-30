@@ -44,7 +44,7 @@ jobs:
           set -euo pipefail
           dotnet run --project backend/IntegrationGateway.Api/IntegrationGateway.Api.csproj -c Release --no-build --urls http://127.0.0.1:5080 > /tmp/gateway.log 2>&1 &
           PID=$!
-          trap 'kill "$PID" || true' EXIT
+          trap 'cat /tmp/gateway.log; kill "$PID" 2>/dev/null || true' EXIT
           for i in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:5080/api/v1/health >/dev/null; then break; fi
             sleep 1
@@ -52,7 +52,8 @@ jobs:
           curl -fsS http://127.0.0.1:5080/api/v1/health | grep -q 'ASP.NET Core 9'
           curl -fsS http://127.0.0.1:5080/api/v1/shipments | grep -q '4158478851991234001'
           curl -fsS http://127.0.0.1:5080/api/v1/shipments/4158478851991234001 | grep -q '4158478851991234001'
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5080/api/v1/shipments/124)" = "400"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5080/api/v1/shipments/124)" = "404"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5080/api/v1/shipments/ABC123)" = "400"
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"acid":"4158478851991234001","status":"UNDER_REVIEW"}' http://127.0.0.1:5080/api/v1/simulator/status)" = "401"
           curl -fsS -X POST http://127.0.0.1:5080/api/v1/simulator/status \
             -H 'Content-Type: application/json' \

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: NAFEZA Integration Gateway - ASP.NET Core 9
-  version: 2.0.0-simulation
+  version: 2.1.0-draft
   description: |
     API implemented by ASP.NET Core 9. Modes: SIMULATION and gated LIVE.
     LIVE connectors require official NAFEZA and D365 contracts before use.
@@ -48,12 +48,12 @@ paths:
   /shipments/{acid}:
     get:
       operationId: getShipment
-      summary: Retrieve shipment by 19-digit ACI (LIVE uses NAFEZA adapter)
+      summary: Retrieve shipment by numeric ACI (LIVE uses NAFEZA adapter)
       parameters:
         - in: path
           name: acid
           required: true
-          schema: {type: string, pattern: '^[0-9]{19}$'}
+          schema: {type: string, pattern: '^[0-9]+$'}
           example: '4158478851991234001'
       responses:
         '200':
@@ -146,7 +146,7 @@ paths:
               type: object
               required: [acid, status]
               properties:
-                acid: {type: string, pattern: '^[0-9]{19}$'}
+                acid: {type: string, pattern: '^[0-9]+$'}
                 status: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION]}
       responses:
         '200': {description: Status updated}
@@ -178,7 +178,7 @@ paths:
               type: object
               required: [acid, legalEntity, operation]
               properties:
-                acid: {type: string, pattern: '^[0-9]{19}$'}
+                acid: {type: string, pattern: '^[0-9]+$'}
                 legalEntity: {type: string}
                 operation: {type: string, enum: [SHIPMENT, DECLARATION_READY]}
       responses:
@@ -200,149 +200,7 @@ paths:
               required: [messageId, acid, transactionId]
               properties:
                 messageId: {type: string, format: uuid}
-                acid: {type: string, pattern: '^[0-9]{19}
-    post:
-      summary: MOCK-only final D365 decision after internal procedures
-      security: [{SimApiKey: []}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [messageId, acid, holdReference, decisionReference, decision, completedAt]
-              properties:
-                messageId: {type: string, format: uuid}
-                acid: {type: string, pattern: '^[0-9]{19}$'}
-                holdReference: {type: string}
-                decisionReference: {type: string}
-                decision: {type: string, maxLength: 2000, description: Final decision without financial details}
-                completedAt: {type: string, format: date-time}
-      responses:
-        '200': {description: Accepted workflow receipt}
-        '400': {description: Unexpected fields}
-        '401': {description: Invalid API key}
-        '403': {description: MOCK required}
-        '409': {description: Invalid workflow transition or reference}
-        '422': {description: Invalid decision}
-components:
-  securitySchemes:
-    SimApiKey:
-      type: apiKey
-      in: header
-      name: X-Gateway-Api-Key
-      description: For SIMULATION writes/logs only. LIVE uses Entra bearer.
-    EntraBearer:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-  schemas:
-    Bill:
-      type: object
-      required: [number]
-      properties:
-        number: {type: string, minLength: 1}
-        manifestNumber: {type: string, nullable: true}
-        deliveryOrder: {type: string, nullable: true}
-        loadingCountry: {type: string, nullable: true}
-        loadingPort: {type: string, nullable: true}
-        dischargePort: {type: string, nullable: true}
-        shippingDate: {type: string, nullable: true}
-        dischargeDate: {type: string, nullable: true}
-    ReleaseProcedure:
-      type: object
-      nullable: true
-      required: [holdReference, holdReason, heldAt]
-      properties:
-        holdReference: {type: string}
-        holdReason: {type: string}
-        heldAt: {type: string, format: date-time}
-        decisionReference: {type: string, nullable: true}
-        decision: {type: string, nullable: true}
-        completedAt: {type: string, format: date-time, nullable: true}
-        customsResumeReference: {type: string, nullable: true}
-        customsResumedAt: {type: string, format: date-time, nullable: true}
-    Invoice:
-      type: object
-      required: [number, value, currency]
-      properties:
-        number: {type: string}
-        value: {type: number, minimum: 0}
-        currency: {type: string, description: Raw invoice currency code}
-        billNumber: {type: string, nullable: true, description: Optional reference to bill in same shipment}
-    Shipment:
-      type: object
-      required: [acid, importerName, commercialRegister, status, containers, items]
-      properties:
-        acid: {type: string, pattern: '^[0-9]{19}$'}
-        importerName: {type: string}
-        commercialRegister: {type: string}
-        taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001', description: 'Importer TRN; empty for legacy missing data; preserve leading zeros'}
-        quotaCode: {type: string}
-        manifestNumber: {type: string}
-        billNumber: {type: string, description: Legacy first bill number; required when bills omitted}
-        bills:
-          type: array
-          minItems: 1
-          items: {$ref: '#/components/schemas/Bill'}
-        billCount: {type: integer, readOnly: true, minimum: 1}
-        deliveryOrder: {type: string}
-        loadingCountry: {type: string}
-        loadingPort: {type: string}
-        dischargePort: {type: string}
-        shippingDate: {type: string}
-        dischargeDate: {type: string}
-        containers:
-          type: array
-          items:
-            type: object
-            properties:
-              number: {type: string}
-              description: {type: string}
-              billNumber: {type: string, nullable: true}
-        invoices:
-          type: array
-          items: {$ref: '#/components/schemas/Invoice'}
-        date46: {type: string, format: date, nullable: true}
-        usdExchangeRateDate46: {type: number, nullable: true, minimum: 0, exclusiveMinimum: true, description: EGP per USD on date46; independent of invoice currency and item rates}
-        invoiceNumber: {type: string, deprecated: true, description: Legacy first invoice only}
-        invoiceValue: {type: number, deprecated: true, description: Legacy first invoice only}
-        currency: {type: string, description: Raw source currency code, not guaranteed ISO}
-        declarationNumber: {type: string, description: Legacy lookup identifier}
-        declarationYear: {type: integer, nullable: true, minimum: 1000, maximum: 9999}
-        declarationPart2: {type: string, nullable: true, maxLength: 100}
-        declarationPart3: {type: string, nullable: true, maxLength: 100}
-        declarationPart4: {type: string, nullable: true, maxLength: 100}
-        declarationPart5: {type: string, nullable: true, maxLength: 100}
-        declarationPart6: {type: string, nullable: true, maxLength: 100}
-        preliminaryNumber: {type: string, nullable: true}
-        customsAcceptedValue: {type: number, readOnly: true, description: Sum of item finalValue in EGP}
-        deductionApprovalMessageId: {type: string, format: uuid, nullable: true, readOnly: true}
-        deductionApprovedAt: {type: string, format: date-time, nullable: true, readOnly: true}
-        declarationDate: {type: string}
-        area: {type: string}
-        declarant: {type: string}
-        commodity: {type: string}
-        workstation: {type: string}
-        customsFee: {type: number}
-        declaredValue: {type: number}
-        status: {type: string, enum: [SHIPMENT_RECEIVED, UNDER_REVIEW, NOT_READY, READY_FOR_DEDUCTION, DEDUCTED, CUSTOMS_RELEASE_HOLD, FREE_ZONE_PROCEDURES_COMPLETED]}
-        releaseProcedure: {$ref: '#/components/schemas/ReleaseProcedure'}
-        items:
-          type: array
-          items:
-            type: object
-            properties:
-              lineNumber: {type: integer}
-              description: {type: string}
-              hsCode: {type: string}
-              invoiceValue: {type: number}
-              currency: {type: string}
-              exchangeRate: {type: number}
-              finalValue: {type: number}
-              originCountry: {type: string}
-}
+                acid: {type: string, pattern: '^[0-9]+$'}
                 transactionId: {type: string}
                 quotaCode: {type: string, nullable: true}
                 deductedAmount: {type: number, nullable: true}
@@ -365,7 +223,7 @@ components:
               required: [messageId, acid, holdReference, decisionReference, decision, completedAt]
               properties:
                 messageId: {type: string, format: uuid}
-                acid: {type: string, pattern: '^[0-9]{19}$'}
+                acid: {type: string, pattern: '^[0-9]+$'}
                 holdReference: {type: string}
                 decisionReference: {type: string}
                 decision: {type: string, maxLength: 2000, description: Final decision without financial details}
@@ -395,6 +253,7 @@ components:
       properties:
         number: {type: string, minLength: 1}
         manifestNumber: {type: string, nullable: true}
+        billType: {type: string, nullable: true, example: وارد}
         deliveryOrder: {type: string, nullable: true}
         loadingCountry: {type: string, nullable: true}
         loadingPort: {type: string, nullable: true}
@@ -433,8 +292,10 @@ components:
       type: object
       required: [acid, importerName, commercialRegister, status, containers, items]
       properties:
-        acid: {type: string, pattern: '^[0-9]{19}$'}
+        acid: {type: string, pattern: '^[0-9]+$'}
         importerName: {type: string}
+        consignee: {type: string}
+        notify: {type: string}
         commercialRegister: {type: string}
         taxRegistrationNumber: {type: string, pattern: '^([0-9]{9})?$', example: '010000001', description: 'Importer TRN; empty for legacy missing data; preserve leading zeros'}
         quotaCode: {type: string}
@@ -495,6 +356,8 @@ components:
               lineNumber: {type: integer}
               description: {type: string}
               hsCode: {type: string}
+              itemCategory: {type: integer, nullable: true, enum: [1, 2, null], description: 1 = Allowed; 2 = Rationed; null = legacy unclassified}
+              serviceFees: {type: number, nullable: true, minimum: 0, description: Item service fees; positive only for category 1}
               invoiceValue: {type: number}
               currency: {type: string}
               exchangeRate: {type: number}
